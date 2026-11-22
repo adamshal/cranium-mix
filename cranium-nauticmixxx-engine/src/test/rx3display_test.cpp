@@ -1146,13 +1146,13 @@ TEST_F(Rx3ReferenceScaleTest, ShortcutTouchEncoderAndStoredValuesUseRealDeckCont
     panel.enter();panel.move(1);
     EXPECT_EQ(0,ControlObject::get(ConfigKey("[RX3Settings]","time_mode")));
     auto* tempo=panel.findChild<QPushButton*>("Shortcut_tempo_range1_2");
-    ASSERT_TRUE(tempo);tempo->click();EXPECT_EQ(0.16,range.get());
-    EXPECT_EQ(0.16,config()->getValue<double>(ConfigKey("[RX3Settings]","tempo_range1")));
+    ASSERT_TRUE(tempo);EXPECT_EQ("WIDE",tempo->text());tempo->click();EXPECT_EQ(1,range.get());
+    EXPECT_EQ(1,config()->getValue<double>(ConfigKey("[RX3Settings]","tempo_range1")));
     auto* master=panel.findChild<QPushButton*>("Shortcut_master_tempo1_0");
     ASSERT_TRUE(master);master->click();EXPECT_EQ(1,masterTempo.get());
     auto* quantize=panel.findChild<QPushButton*>("Shortcut_quantize_beat_0");
     ASSERT_TRUE(quantize);quantize->click();EXPECT_EQ(0.125,beatValue.get());
-    range.set(0.06);panel.restore();EXPECT_EQ(0.16,range.get());
+    range.set(0.06);panel.restore();EXPECT_EQ(1,range.get());
     ControlObject::set(ConfigKey("[RX3Shortcut]","open"),1);
     EXPECT_TRUE(panel.findChild<QFrame*>("ShortcutRow_usb_load")->property("encoderFocus").toBool());
     EXPECT_FALSE(panel.findChild<QFrame*>("ShortcutRow_time_mode")->property("encoderFocus").toBool());
@@ -1169,12 +1169,12 @@ TEST_F(Rx3ReferenceScaleTest, MySettingsImportBlocksPlaybackAndInvalidFilesWitho
         QFile file(QDir(usb.path()).filePath("PIONEER/"+name));
         EXPECT_TRUE(file.open(QIODevice::WriteOnly));EXPECT_EQ(bytes.size(),file.write(bytes));
     };
-    write("MYSETTING.DAT",rx3SettingsFixture("MYSETTING.DAT",{{36,0x82}}));
+    write("MYSETTING.DAT",rx3SettingsFixture("MYSETTING.DAT",{{36,0x83}}));
     play.set(1);EXPECT_TRUE(panel.loadSettings().contains("Pause both decks"));EXPECT_EQ(0.06,range.get());
     play.set(0);write("MYSETTING2.DAT",QByteArray("broken"));
     EXPECT_TRUE(panel.loadSettings().contains("No settings applied"));EXPECT_EQ(0.06,range.get());
     QFile::remove(QDir(usb.path()).filePath("PIONEER/MYSETTING2.DAT"));
-    EXPECT_TRUE(panel.loadSettings().contains("MY SETTINGS loaded"));EXPECT_EQ(0.16,range.get());
+    EXPECT_TRUE(panel.loadSettings().contains("MY SETTINGS loaded"));EXPECT_EQ(1,range.get());
     qApp->setProperty("rx3SettingsUsbRoot",QString());
 }
 TEST_F(Rx3ReferenceScaleTest, SourceMySettingsLoadsHighlightedUsbWithoutOpeningShortcut) {
@@ -1186,7 +1186,7 @@ TEST_F(Rx3ReferenceScaleTest, SourceMySettingsLoadsHighlightedUsbWithoutOpeningS
         ASSERT_TRUE(QDir(root).mkdir("PIONEER"));auto* item=new QStandardItem(root);
         item->setData(QVariantList{root,"USB","ready"},SidebarModel::DataRole);devices.appendRow(item);
     }
-    const auto settings=rx3SettingsFixture("MYSETTING.DAT",{{36,0x82}});
+    const auto settings=rx3SettingsFixture("MYSETTING.DAT",{{36,0x83}});
     QFile file(QDir(usb2.path()).filePath("PIONEER/MYSETTING.DAT"));ASSERT_TRUE(file.open(QIODevice::WriteOnly));
     ASSERT_EQ(settings.size(),file.write(settings));file.close();
     PlayerInfo::create();
@@ -1207,7 +1207,7 @@ TEST_F(Rx3ReferenceScaleTest, SourceMySettingsLoadsHighlightedUsbWithoutOpeningS
         EXPECT_EQ("BACKGROUND COLOR",actions->item(1)->text());EXPECT_EQ("WAVEFORM COLOR",actions->item(2)->text());
         // Another presentation may alter the global property; LOAD owns the menu's USB.
         qApp->setProperty("rx3SettingsUsbRoot",usb1.path());
-        Rx3BrowserTestAccess::enterTools(browser);EXPECT_EQ(0.16,range.get());EXPECT_FALSE(shortcut.isVisible());
+        Rx3BrowserTestAccess::enterTools(browser);EXPECT_EQ(1,range.get());EXPECT_FALSE(shortcut.isVisible());
         const auto output=qEnvironmentVariable("NAUTIC_BROWSER_QA_DIR");
         if(!output.isEmpty()) ASSERT_TRUE(browser.grab().save(QDir(output).filePath("source-my-settings.png")));
         Rx3BrowserTestAccess::moveTools(browser,3);Rx3BrowserTestAccess::enterTools(browser);
@@ -2959,4 +2959,26 @@ TEST_F(Rx3ReferenceScaleTest, CentralWaveformBackingIsBlackBeforeAnyNativeRender
     viewer.resize(180,80);viewer.show();QCoreApplication::processEvents();
     const auto image=viewer.grab().toImage();
     for(const auto point:{QPoint(0,0),QPoint(90,40),QPoint(179,79)})EXPECT_EQ(QColor(Qt::black),image.pixelColor(point));
+}
+
+TEST_F(Rx3ReferenceScaleTest, CraniumTempoRangeOffersThreeChoicesAndMigratesLegacySavedRange) {
+    for (double saved : {0.16,0.25,1.0}) {
+        config()->setValue(ConfigKey("[RX3Settings]","tempo_range1"),saved);
+        config()->setValue(ConfigKey("[RX3Settings]","tempo_range2"),0.10);
+        ControlPotmeter first(ConfigKey("[Channel1]","rateRange"),0.01,4);
+        ControlPotmeter second(ConfigKey("[Channel2]","rateRange"),0.01,4);
+        QWidget canvas;WRx3Shortcut panel(config(),nullptr,&canvas);
+        EXPECT_DOUBLE_EQ(saved==1.0?1.0:0.06,first.get());
+        EXPECT_DOUBLE_EQ(0.10,second.get());
+        for(int deck=1;deck<=2;++deck) {
+            const auto name=QString("Shortcut_tempo_range%1_").arg(deck);
+            const auto buttons=panel.findChild<QFrame*>(QString("ShortcutRow_tempo_range%1").arg(deck))->findChildren<QPushButton*>();
+            ASSERT_EQ(3,buttons.size());
+            for(int index=0;index<3;++index) {
+                auto* button=panel.findChild<QPushButton*>(name+QString::number(index));ASSERT_TRUE(button);
+                EXPECT_EQ(QStringList({"6%","10%","WIDE"})[index],button->text());
+                button->click();EXPECT_DOUBLE_EQ(QList<double>({0.06,0.10,1.0})[index],deck==1?first.get():second.get());
+            }
+        }
+    }
 }

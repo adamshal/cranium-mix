@@ -183,7 +183,7 @@ PioneerDDJFLX4.beta = PioneerDDJFLX4.alpha/32;
 PioneerDDJFLX4.fastSeekScale = 150;
 PioneerDDJFLX4.bendScale = 0.8;
 
-PioneerDDJFLX4.tempoRanges = [0.06, 0.10, 0.16, 0.25];
+PioneerDDJFLX4.tempoRanges = [0.06, 0.10, 1.0]; // WIDE = -100% to +100%
 
 PioneerDDJFLX4.shiftButtonDown = [false, false];
 
@@ -577,21 +577,22 @@ PioneerDDJFLX4.syncLongPressed = function(channel, control, value, status, group
     }
 };
 
-PioneerDDJFLX4.cycleTempoRange = function(_channel, _control, value, _status, group) {
-    if (value === 0) { return; } // ignore release
+PioneerDDJFLX4.cycleTempoRange = function(_channel, _control, value, status, group) {
+    if (value <= 0 || (status & 0xF0) === 0x80) { return; }
 
     const currRange = engine.getValue(group, "rateRange");
     let idx = 0;
 
-    for (let i = 0; i < this.tempoRanges.length; i++) {
-        if (currRange === this.tempoRanges[i]) {
+    const ranges = PioneerDDJFLX4.tempoRanges;
+    for (let i = 0; i < ranges.length; i++) {
+        if (Math.abs(currRange - ranges[i]) < 1e-6) {
             // idx get the index of the value in tempoRanges following the currently configured one
             // or cycle back to 0 if the current is the last value of the list.
-            idx = (i + 1) % this.tempoRanges.length;
+            idx = (i + 1) % ranges.length;
             break;
         }
     }
-    engine.setValue(group, "rateRange", this.tempoRanges[idx]);
+    engine.setValue(group, "rateRange", ranges[idx]);
 };
 
 //
@@ -673,7 +674,10 @@ PioneerDDJFLX4.tempoSliderLSB = function(channel, control, value, status, group)
     engine.setValue(
         group,
         "rate",
-        1 - (fullValue / 0x2000)
+        // The positive half has 8192 steps, the negative half only 8191.
+        // Preserve exact center and both endpoints, including WIDE's 0x/2x.
+        fullValue <= 0x2000 ? 1 - fullValue / 0x2000 :
+            -(fullValue - 0x2000) / 0x1FFF
     );
 };
 

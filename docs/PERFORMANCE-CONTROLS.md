@@ -25,6 +25,16 @@ because a controller is connected. No GitHub publication is part of this update.
   The old ZOOM / GRID / STATUS / BEAT FX sidebar tabs are removed. Waveform pinch
   and FLX4 encoder zoom remain available.
 
+## Tempo ranges
+
+The FLX4 SHIFT + BEAT SYNC button and per-deck SHORTCUT / MY SETTINGS choices
+both use 6%, 10% and WIDE. WIDE is +/-100%: stopped at the slow end, normal
+speed at center and twice original speed at the fast end. The 14-bit fader
+mapping preserves exact center and both endpoints. Note Off releases do not
+advance the range. Legacy 16/25% saved startup settings fall back to 6%; the
+next range press also recovers unlisted live values to 6%. The underlying
+rekordbox settings reader/writer still understands the original formats.
+
 ## Validation
 
 The ARM64 Debian Bookworm build exercises startup defaults, independent deck

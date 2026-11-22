@@ -77,3 +77,26 @@ claimed. See PERFORMANCE-CONTROLS.md for behavior and pending hardware checks.
 The source changes and build outputs remain local; no GitHub push is part of
 this work. Private logs, screenshots and native test XML are retained outside
 the repository in the build directory.
+
+## Local WIDE tempo-range update, November 22, 2026
+
+Both tempo-range inputs now offer 6%, 10% and WIDE. The native ARM64 Bookworm
+Release build reports 214 targeted checks: 204 passed, 10 optional fixtures
+skipped, zero failures/errors. The new engine test processes transport at zero,
+normal and double speed with Master Tempo off/on, including stop/resume. UI
+regressions exercise three Settings choices, persisted WIDE, legacy range
+migration and USB MY SETTINGS WIDE import. The original metadata reader/writer
+retains support for other traditional ranges in its external file format.
+
+Host checks pass: 29 Python tests, 17 controller JavaScript suites and the
+existing package/preset/XML checks. New FLX4 tests cover 60 independent deck
+range presses, Note Off release velocities, invalid/legacy range recovery and
+all 32768 possible fader samples across both decks, including exact endpoints
+and center. Physical FLX4, audio and SD first-boot installation remain separate
+hardware checks. Sources and packages stay local; GitHub is untouched.
+
+The native app also passes 352 GUI assertions in an isolated 800 x 480 Wayland
+session: all prior Q/MT checks, the touchscreen MENU to SHORTCUT path, exactly
+three choices per deck, WIDE selection on both decks, visible WIDE badges on
+return to performance, and fullscreen preservation. This is software UI
+validation, not a physical touchscreen/controller test.

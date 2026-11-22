@@ -148,8 +148,14 @@ class WRx3Shortcut : public QFrame {
             const auto group=QString("[Channel%1]").arg(deck);
             add(row,QString("DECK %1 MASTER TEMPO").arg(deck),QString("master_tempo%1").arg(deck),
                     {"ON","OFF"},{1,0},ControlObject::get(ConfigKey(group,"keylock")));
+            // Retire legacy 16/25% saved choices rather than leave a range
+            // selected that is no longer offered by either input method.
+            const ConfigKey rangeSetting("[RX3Settings]",QString("tempo_range%1").arg(deck));
+            const double savedRange=m_config->getValue<double>(rangeSetting,0.06);
+            if (!QList<double>{0.06,0.10,1.0}.contains(savedRange))
+                m_config->setValue(rangeSetting,0.06);
             add(row,QString("DECK %1 TEMPO RANGE").arg(deck),QString("tempo_range%1").arg(deck),
-                    {"6%","10%","16%","WIDE"},{0.06,0.10,0.16,1},0.06);
+                    {"6%","10%","WIDE"},{0.06,0.10,1},0.06);
         }
         section(left,"VINYL SPEED ADJUST (TOUCH)");
         auto* vinyl=new QHBoxLayout;left->addLayout(vinyl);

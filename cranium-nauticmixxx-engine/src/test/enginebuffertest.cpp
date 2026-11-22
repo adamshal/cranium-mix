@@ -1005,3 +1005,27 @@ TEST_F(Rx3MicrophoneSignalPathTest, NormalTalkoverUsesDbLevelsAndDetectsBothPola
     duck.setAboveThreshold(true);EXPECT_LT(duck.getGain(48000),1);
     ControlObject::set(ConfigKey(group,"talkoverDucking"),0);EXPECT_FLOAT_EQ(1,duck.getGain(48000));
 }
+
+class Rx3TempoRangeTest : public MockedEngineBackendTest {};
+TEST_F(Rx3TempoRangeTest, WideStopsAtZeroReturnsToNormalAndReachesDoubleWithMasterTempo) {
+    const auto track=m_pMixerDeck1->loadFakeTrack(true,120.0);
+    auto* deck=m_pChannel1->getEngineBuffer();
+    deck->setTrackEndPosition(mixxx::audio::FramePos(44100*60));
+    const auto set=[&](const QString& key,double value){ControlObject::set(ConfigKey(m_sGroup1,key),value);};
+    const auto get=[&](const QString& key){return ControlObject::get(ConfigKey(m_sGroup1,key));};
+    set("quantize",0);set("rate_dir",-1);set("rateRange",1);
+    for(double masterTempo : {0.0,1.0}) {
+        SCOPED_TRACE(masterTempo);set("keylock",masterTempo);set("rate",0);
+        deck->queueNewPlaypos(mixxx::audio::FramePos(100000),EngineBuffer::SEEK_EXACT);
+        for(int i=0;i<4;++i)ProcessBuffer();
+        EXPECT_DOUBLE_EQ(1,get("rate_ratio"));
+        for(double rate : {1.0,0.0,-1.0,0.0}) {
+            SCOPED_TRACE(rate);set("rate",rate);
+            for(int i=0;i<4;++i)ProcessBuffer();
+            EXPECT_DOUBLE_EQ(1-rate,get("rate_ratio"));EXPECT_DOUBLE_EQ(1,get("play"));
+            const auto before=deck->getExactPlayPos().value();
+            for(int i=0;i<8;++i)ProcessBuffer();
+            EXPECT_NEAR((1-rate)*8*kProcessBufferSize/2,deck->getExactPlayPos().value()-before,1);
+        }
+    }
+}
