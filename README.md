@@ -15,6 +15,9 @@ The exact original commits and build fingerprints are in
 ## What is included
 
 - CRANIUM startup branding and fullscreen appliance session, with developer access.
+- Protected read-only music USB mounting, internal play history, SOURCE eject,
+  confirmed system shutdown and lower-cost Pi Master Tempo processing. See
+  [USB protection and audio-load repair](docs/USB-SAFETY-AND-AUDIO-LOAD.md).
 - Reversible quiet startup, one USB automounter, a desktop keyboard only in
   Developer Mode, and bounded performance diagnostics. See
   [startup/update notes](docs/APPLIANCE-STARTUP.md); Pi verification is pending.

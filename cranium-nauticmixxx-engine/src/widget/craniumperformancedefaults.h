@@ -22,6 +22,18 @@ inline bool initializeCraniumPerformance(UserSettingsPointer config, EffectsMana
                 !ControlObject::exists(ConfigKey(group, "quantize"))) return false;
     }
     if (!effects->claimCraniumStartupDefaults()) return false;
+#if defined(Q_OS_LINUX) && defined(Q_PROCESSOR_ARM_64)
+    // The prior profile selected R3/Finer. Two always-on keylocked decks are
+    // too expensive for this appliance. R2 preserves MT with a lower CPU cost.
+#ifdef __RUBBERBAND__
+    constexpr double pitchEngine=1; // RubberBandFaster
+#else
+    constexpr double pitchEngine=0; // SoundTouch
+#endif
+    config->setValue(ConfigKey("[Master]","keylock_engine"),pitchEngine);
+    if(ControlObject::exists(ConfigKey("[App]","keylock_engine")))
+        ControlObject::set(ConfigKey("[App]","keylock_engine"),pitchEngine);
+#endif
     QList<QPair<ConfigKey, double>> routes;
     for (const auto& group : {QString("[Master]"), QString("[Channel1]"), QString("[Channel2]")}) {
         const ConfigKey key("[EffectRack1_EffectUnit1]", "group_" + group + "_enable");

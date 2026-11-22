@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QLabel>
+#include "widget/craniumusbsafety.h"
 #include "widget/rx3browsercuestatus.h"
 #include <QDir>
 #include <QFileInfo>
@@ -288,7 +289,11 @@ class WRx3Browser : public QWidget, public WBaseWidget {
         m_sourceMenu->findChild<QLabel*>("RX3ToolsStatus")->setFixedHeight(64);
         m_sourceMenu->setStyleSheet("#RX3BrowserTools {background:#202020;color:white;} #RX3BrowserTools QLabel {color:white;font-family:Arial;font-size:16px;} #RX3BrowserTools QListWidget {background:#202020;color:white;border:1px solid #aaa;font-family:Arial;font-size:19px;} #RX3BrowserTools QPushButton {background:#202020;color:white;border:1px solid #aaa;min-height:36px;} #RX3SourceSettingsBack[encoderFocus=\"true\"] {background:#007CE0;}");
         m_sourceSettings=new QPushButton("MY SETTINGS MENU",sourceInfoPanel);m_sourceSettings->setObjectName("RX3SourceSettings");
-        sourceInfoLayout->addWidget(m_sourceSettings);sourceInfoLayout->addStretch(1);
+        auto* sourceActions=new QHBoxLayout;sourceActions->setSpacing(6);sourceActions->addWidget(m_sourceSettings,1);sourceInfoLayout->addLayout(sourceActions);
+        m_ejectUsb=new QPushButton("EJECT USB",sourceInfoPanel);m_ejectUsb->setObjectName("CraniumEjectUsb");sourceActions->addWidget(m_ejectUsb,1);
+        m_ejectUsb->setMinimumHeight(48);m_ejectUsb->setStyleSheet("background:#202020;color:#fff;border:1px solid #888;font:19px Arial;padding:0 6px;");
+        m_ejectNotice=new QLabel(sourceInfoPanel);m_ejectNotice->setObjectName("CraniumEjectNotice");m_ejectNotice->setWordWrap(true);m_ejectNotice->setMinimumHeight(38);m_ejectNotice->setStyleSheet("background:transparent;color:#eee;font:18px Arial;");sourceInfoLayout->addWidget(m_ejectNotice);
+        connect(m_ejectUsb,&QPushButton::clicked,this,[this]{ejectMusicUsb();});sourceInfoLayout->addStretch(1);
         connect(m_sourceSettings,&QPushButton::clicked,this,[this]{openSourceSettings();});
         sl->addWidget(sourceInfoPanel, 2); m_pages->addWidget(sourcePage);
         m_tools=new WRx3ToolMenu(m_pages);m_pages->addWidget(m_tools);
@@ -1109,6 +1114,39 @@ class WRx3Browser : public QWidget, public WBaseWidget {
             if(auto* rows=table->model();rows && !table->currentIndex().isValid() && rows->rowCount()>0) table->setCurrentIndex(rows->index(0,0));
         }
     }
+    void ejectMusicUsb() {
+        if(m_ejecting)return;
+        const auto root=deviceRoot(sourceDeviceForNavigation());const QStorageInfo storage(root);
+        const auto targetError=rx3::ejectRefusal(root,storage.device(),false);
+        if(!targetError.isEmpty()){m_ejectNotice->setText(targetError);return;}
+        QStringList unload;
+        bool busy=ControlObject::get(ConfigKey("[Recording]","status"))>0;
+        const auto loaded=[&](const QString& group) {
+            const auto track=PlayerInfo::instance().getTrackInfo(group);
+            return track && track->getLocation().startsWith(root+"/");
+        };
+        for(int deck=1;deck<=4;++deck) {
+            const auto group=QString("[Channel%1]").arg(deck);
+            if(!ControlObject::exists(ConfigKey(group,"play")))continue;
+            if(loaded(group)) {
+                if(ControlObject::get(ConfigKey(group,"play"))>0)busy=true;
+                else unload.append(group);
+            }
+        }
+        const auto error=rx3::ejectRefusal(root,storage.device(),busy);
+        if(!error.isEmpty()){m_ejectNotice->setText(error);return;}
+        for(const auto& group:unload){ControlObject::set(ConfigKey(group,"eject"),1);ControlObject::set(ConfigKey(group,"eject"),0);}
+        if(loaded("[PreviewDeck1]")){if(m_toolPreview)m_toolPreview->cancel();ControlObject::set(ConfigKey("[PreviewDeck1]","eject"),1);ControlObject::set(ConfigKey("[PreviewDeck1]","eject"),0);}
+        m_ejecting=true;m_ejectUsb->setEnabled(false);m_ejectNotice->setText("Ejecting USB… keep it connected.");
+        // Give queued deck unloads a chance to close their readers. A busy
+        // kernel mount still refuses cleanly; never force an unmount.
+        QTimer::singleShot(500,this,[this,root,device=storage.device()] {
+            rx3::unmountMusicUsb(this,root,device,[this](QString error) {
+                m_ejecting=false;m_ejectUsb->setEnabled(true);
+                m_ejectNotice->setText(error.isEmpty()?"USB ejected. Safe to remove.":error);
+            });
+        });
+    }
     void showSources() {
         m_cueSummary->hide();
         if(m_detailedInfo->isVisible()) ControlObject::set(ConfigKey("[RX3Info]","visible"),0);
@@ -1504,7 +1542,7 @@ class WRx3Browser : public QWidget, public WBaseWidget {
     QHash<QString,int> m_historySaved;
     QSet<QString> m_continuousLoads;
     QSet<QString> m_historyBusy;
-    QString m_historyName=QString("NauticMixxx %1").arg(QDateTime::currentDateTime().toString("yyyy-MM-dd HH-mm-ss"));
+    QString m_historyName=QString("CRANIUM %1").arg(QDateTime::currentDateTime().toString("yyyy-MM-dd HH-mm-ss"));
     int m_browseRowHeight=44;
     QWidget* m_leftColumn;
     QLabel* m_leftHeader;
@@ -1542,6 +1580,8 @@ class WRx3Browser : public QWidget, public WBaseWidget {
     WLibrarySidebar* m_sidebar;
     QPushButton* m_source;
     QPushButton* m_sourceSettings;
+    QPushButton* m_ejectUsb=nullptr;QLabel* m_ejectNotice=nullptr;
+    bool m_ejecting=false;
     QLabel* m_sourceLabel;
     QWidget* m_headerWidget;
     QStackedWidget* m_sourceDetails;

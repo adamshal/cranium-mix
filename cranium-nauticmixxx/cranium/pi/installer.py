@@ -166,6 +166,8 @@ def install(package):
     startup_spec.loader.exec_module(startup)
     # Preflight before replacing any application, profile or startup file.
     startup.check_graphical_login()
+    if not shutil.which("udiskie"):
+        raise RuntimeError("Protected music USB mounting requires udiskie. Existing app was not replaced.")
     boot_changes = startup.boot_plan()
     for name in ('launch.py', 'app-menu.sh', 'session.py', 'kiosk.py', 'media.py',
                  'performance.py', 'start.png', 'appliance.py'):

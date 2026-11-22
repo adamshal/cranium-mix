@@ -14,6 +14,7 @@
 #include <QVariant>
 #include <QVBoxLayout>
 #include <functional>
+#include <memory>
 
 // An embedded page, never a second desktop window. The service callbacks keep
 // hardware changes in their owning backend and allow realistic UI regressions.
@@ -34,6 +35,7 @@ class CraniumSettings final : public QWidget {
         std::function<bool()> developer;
         std::function<QString(bool)> setDeveloper;
         std::function<void()> advanced;
+        std::function<void(std::function<void(QString)>)> shutdown;
         std::function<void()> close;
     };
     explicit CraniumSettings(Services services, QWidget* parent = nullptr)
@@ -127,6 +129,18 @@ class CraniumSettings final : public QWidget {
         auto* system=page();
         label(system,"CRANIUM",false,true);
         label(system,"A focused DJ interface. Desktop tools stay hidden during normal use.",true);
+        auto* shutdown=button("SHUT DOWN","CraniumShutdown",this);system->addWidget(shutdown);
+        auto* confirm=new QTimer(this);confirm->setSingleShot(true);confirm->setInterval(5000);
+        auto armed=std::make_shared<bool>(false);
+        connect(confirm,&QTimer::timeout,this,[shutdown,armed]{*armed=false;shutdown->setText("SHUT DOWN");});
+        connect(shutdown,&QPushButton::clicked,this,[this,shutdown,confirm,armed] {
+            if(isPlaying()){notice("Stop playback before shutting down.");return;}
+            if(!m_services.shutdown){notice("Shutdown is unavailable on this installation.");return;}
+            if(!*armed){*armed=true;shutdown->setText("TAP AGAIN TO SHUT DOWN");notice("Confirm shutdown within 5 seconds.");confirm->start();return;}
+            *armed=false;confirm->stop();shutdown->setEnabled(false);notice("Shutting down… keep power connected.");
+            QPointer<CraniumSettings> guard(this);QPointer<QPushButton> control(shutdown);
+            m_services.shutdown([guard,control](QString error){if(!guard)return;guard->notice(error.isEmpty()?"Shutdown requested. Wait for the screen to turn off before disconnecting power.":error);if(control&&!error.isEmpty())control->setEnabled(true);});
+        });
         auto* developer=button("DEVELOPER TOOLS  ›","CraniumDeveloperTools",this);system->addWidget(developer);
         m_developerText=label(system,"Desktop mode is temporary and resets on the next boot.",true);
         m_hold=button("HOLD 2 SECONDS TO ENTER DESKTOP","CraniumDeveloperHold",this);m_hold->hide();system->addWidget(m_hold);

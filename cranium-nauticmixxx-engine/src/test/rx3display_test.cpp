@@ -2982,3 +2982,31 @@ TEST_F(Rx3ReferenceScaleTest, CraniumTempoRangeOffersThreeChoicesAndMigratesLega
         }
     }
 }
+
+#include "widget/craniumusbsafety.h"
+TEST(Rx3UsbSafety, LocalHistoryNeverWritesToMusicExportAndRejectsUnsafeSessionPaths) {
+    QTemporaryDir internal,usb;ASSERT_TRUE(internal.isValid());ASSERT_TRUE(usb.isValid());
+    QFile original(usb.filePath("export.pdb"));ASSERT_TRUE(original.open(QIODevice::WriteOnly));original.write("unchanged");original.close();
+    const QString session="12345678-1234-1234-1234-123456789abc";
+    const QJsonArray tracks{QJsonObject{{"id",1},{"title","First"}},QJsonObject{{"id",2},{"title","Second"}}};
+    EXPECT_TRUE(rx3::saveLocalHistory(internal.path(),session,"CRANIUM session",tracks).isEmpty());
+    QFile saved(internal.filePath(session+".json"));ASSERT_TRUE(saved.open(QIODevice::ReadOnly));EXPECT_EQ(tracks,QJsonDocument::fromJson(saved.readAll()).object()["tracks"].toArray());
+    ASSERT_TRUE(original.open(QIODevice::ReadOnly));EXPECT_EQ(QByteArray("unchanged"),original.readAll());
+    EXPECT_FALSE(rx3::saveLocalHistory(internal.path(),"../export.pdb","bad",tracks).isEmpty());
+    EXPECT_EQ(QStringList({"export.pdb"}),QDir(usb.path()).entryList(QDir::Files));
+}
+TEST(Rx3UsbSafety, EjectRejectsBusyInvalidAndSystemVolumesWithoutForce) {
+    EXPECT_TRUE(rx3::ejectRefusal("/media/pi/MUSIC","/dev/sda1",false).isEmpty());
+    EXPECT_FALSE(rx3::ejectRefusal("/media/pi/MUSIC","/dev/sda1",true).isEmpty());
+    for(const auto& root:QStringList{"/","/boot/firmware","","/media/pi/../.."})
+        EXPECT_FALSE(rx3::ejectRefusal(root,"/dev/mmcblk0p2",false).isEmpty());
+    EXPECT_FALSE(rx3::ejectRefusal("/media/pi/MUSIC","/dev/sda1;poweroff",false).isEmpty());
+}
+TEST_F(Rx3ReferenceScaleTest, CraniumShutdownRequiresStoppedPlaybackAndTwoExplicitTaps) {
+    bool playing=true;int requests=0;CraniumSettings::Services services;
+    services.playing=[&]{return playing;};services.shutdown=[&](auto complete){++requests;complete(QString("Test: no real power action"));};
+    QWidget host;CraniumSettings settings(services,&host);settings.openPage(2);
+    auto* button=settings.findChild<QPushButton*>("CraniumShutdown");ASSERT_TRUE(button);
+    button->click();button->click();EXPECT_EQ(0,requests);
+    playing=false;button->click();EXPECT_EQ(0,requests);button->click();EXPECT_EQ(1,requests);
+}

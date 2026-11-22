@@ -829,12 +829,18 @@ TEST_F(Rx3BeatFxTest, EngineChainAutoClockUsesDisplayedBpmWithoutDeckMetadata) {
 
 TEST_F(Rx3BeatFxTest, CraniumStartsWithPreparedReverbFilterAndBothDeckToggles) {
     auto controls=craniumDecks();
+    ControlObject pitchEngine(ConfigKey("[App]","keylock_engine"),false,false,false,2);
+    config()->setValue(ConfigKey("[Master]","keylock_engine"),2);
     QWidget parent;WRx3BeatFx panel(config(),effects.get(),&parent);panel.hide();
     load("org.mixxx.effects.echo");
     ControlObject::set(ConfigKey(WRx3BeatFx::unitGroup(),"mix"),0.37);
     ControlObject::set(ConfigKey(WRx3BeatFx::unitGroup(),"group_[Master]_enable"),0);
     ControlObject::set(ConfigKey(WRx3BeatFx::unitGroup(),"group_[Channel2]_enable"),1);
     ASSERT_TRUE(initializeCraniumPerformance(config(),effects.get()));
+#if defined(Q_OS_LINUX) && defined(Q_PROCESSOR_ARM_64) && defined(__RUBBERBAND__)
+    EXPECT_EQ(1,pitchEngine.get());
+    EXPECT_EQ(1,config()->getValue<double>(ConfigKey("[Master]","keylock_engine")));
+#endif
     ASSERT_TRUE(slot->isLoaded());EXPECT_EQ("org.mixxx.effects.reverb",slot->id());
     EXPECT_EQ(0,enabled());EXPECT_EQ(0,ControlObject::get(ConfigKey(slot->getGroup(),"enabled")));
     EXPECT_DOUBLE_EQ(.37,ControlObject::get(ConfigKey(WRx3BeatFx::unitGroup(),"mix")));

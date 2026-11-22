@@ -100,3 +100,31 @@ session: all prior Q/MT checks, the touchscreen MENU to SHORTCUT path, exactly
 three choices per deck, WIDE selection on both decks, visible WIDE badges on
 return to performance, and fullscreen preservation. This is software UI
 validation, not a physical touchscreen/controller test.
+
+## USB protection / two-deck CPU repair, November 22, 2026
+
+ARM64 Bookworm native build: 250 checks, 233 passed, 17 optional external fixture
+checks skipped, zero failures/errors. This run also selects the full
+RekordboxUsbSessionTest suite, so totals differ from the earlier tempo-only run.
+Host checks pass (29 Python tests, 17 JavaScript suites and package/preset/XML
+contracts). The native 800 x 480 Wayland app passes 358 GUI assertions, including
+Eject USB availability/bounds, a safe error for no selected drive, confirmed
+shutdown arming without a power action, and fullscreen preservation.
+
+A direct ARM64 Rubber Band 3.1.2 benchmark (generated stereo signals, two decks,
+44.1 kHz, 256-frame blocks, 12 audio seconds per deck, 0.97/1.03 time ratios)
+measured R2/Faster at 0.381 CPU seconds and R3/Finer at 1.267 CPU seconds, about
+3.3x the CPU time. No retrieval warnings were emitted. This is a builder VM DSP
+comparison, not physical Pi performance or audio-quality acceptance. The
+Bookworm udiskie 2.4.2 parser accepts the protection config and resolves its
+mount options to ro,nosuid,nodev,noexec.
+
+The user's physical two-deck slowdown and unreadable export are recorded in
+USB-SAFETY-AND-AUDIO-LOAD.md. Mac checks could not open export.pdb or its backup;
+46 other metadata files were backed up privately. A normal unmount/verification
+was blocked by macOS Spotlight, and raw verification requires administrator
+access. No drive repair, forced unmount, format or export replacement was done.
+The Mac can access the Pi boot partition, not its Linux root logs without
+administrator/device access; the updated installer collects bounded old logs
+on the next Pi boot. Hardware audio, unmount success/busy cases and thermal/power
+behavior remain pending. GitHub is unchanged.
