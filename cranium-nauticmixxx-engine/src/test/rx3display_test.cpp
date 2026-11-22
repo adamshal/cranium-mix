@@ -2410,8 +2410,11 @@ TEST_F(Rx3ReferenceScaleTest, BeatFxToolsEncoderSelectsStoresAndReleasesPadOnExi
             Rx3BrowserTestAccess::moveTools(browser,row-list->currentRow());Rx3BrowserTestAccess::enterTools(browser);
         };
         const auto slot=effects.getEffectChain(WRx3BeatFx::unitGroup())->getEffectSlot(0);
-        select("EFFECT:");Rx3BrowserTestAccess::moveTools(browser,1);
+        // Select Echo explicitly: the X-PAD assertions below exercise its
+        // beat-synchronized delay, independent of the startup/cycle order.
+        select("EFFECT:");Rx3BrowserTestAccess::moveTools(browser,2);
         ASSERT_TRUE(slot->isLoaded());EXPECT_DOUBLE_EQ(0,ControlObject::get(ConfigKey(WRx3BeatFx::unitGroup(),"enabled")));
+        ASSERT_EQ(QString("org.mixxx.effects.echo"), slot->id());
         Rx3BrowserTestAccess::backTools(browser);
         select("LEVEL / DEPTH:");Rx3BrowserTestAccess::moveTools(browser,2);EXPECT_NEAR(0.6,fx.amount(),1e-9);
         Rx3BrowserTestAccess::enterTools(browser);

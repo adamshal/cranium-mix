@@ -15,6 +15,10 @@
 #include "skin/legacy/skincontext.h"
 #include "widget/wwidgetgroup.h"
 #include "widget/wnumber.h"
+#include "widget/craniumperformancedefaults.h"
+#include "widget/wrx3shortcut.h"
+#include "control/controlpushbutton.h"
+#include <QThread>
 
 namespace {
 QString readoutText(WLabel* label) {
@@ -78,6 +82,20 @@ class Rx3BeatFxTest : public MixxxTest {
         return panel.findChild<QPushButton*>(QString("RX3BankSlot%1").arg(index + 1));
     }
     double enabled() { return ControlObject::get(ConfigKey(WRx3BeatFx::unitGroup(), "enabled")); }
+    std::vector<std::unique_ptr<ControlObject>> craniumDecks() {
+        std::vector<std::unique_ptr<ControlObject>> controls;
+        for (int deck=1;deck<=2;++deck) {
+            const auto group=QString("[Channel%1]").arg(deck);
+            effects->addDeck(ChannelHandleAndGroup(factory->getOrCreateHandle(group),group));
+            for (const auto& key : {"keylock","quantize"}) {
+                auto button=std::make_unique<ControlPushButton>(ConfigKey(group,key));
+                button->setButtonMode(ControlPushButton::TOGGLE);
+                button->set(0);controls.push_back(std::move(button));
+            }
+            controls.push_back(std::make_unique<ControlObject>(ConfigKey(group,"rx3_quantize_beats"),true,false,false,1));
+        }
+        return controls;
+    }
     void choose(WRx3BeatFx& panel, int index, const QString& effectId) {
         panel.window()->show(); panel.resize(1240, 60); panel.show();
         QTest::mouseClick(bank(panel, index), Qt::LeftButton);
@@ -807,4 +825,113 @@ TEST_F(Rx3BeatFxTest, EngineChainAutoClockUsesDisplayedBpmWithoutDeckMetadata) {
         audio.insert(audio.end(),buffer.data(),buffer.data()+512);
     }
     EXPECT_NEAR(audio[2*(1024+12000)],0.5,0.002);
+}
+
+TEST_F(Rx3BeatFxTest, CraniumStartsWithPreparedReverbFilterAndBothDeckToggles) {
+    auto controls=craniumDecks();
+    QWidget parent;WRx3BeatFx panel(config(),effects.get(),&parent);panel.hide();
+    load("org.mixxx.effects.echo");
+    ControlObject::set(ConfigKey(WRx3BeatFx::unitGroup(),"mix"),0.37);
+    ControlObject::set(ConfigKey(WRx3BeatFx::unitGroup(),"group_[Master]_enable"),0);
+    ControlObject::set(ConfigKey(WRx3BeatFx::unitGroup(),"group_[Channel2]_enable"),1);
+    ASSERT_TRUE(initializeCraniumPerformance(config(),effects.get()));
+    ASSERT_TRUE(slot->isLoaded());EXPECT_EQ("org.mixxx.effects.reverb",slot->id());
+    EXPECT_EQ(0,enabled());EXPECT_EQ(0,ControlObject::get(ConfigKey(slot->getGroup(),"enabled")));
+    EXPECT_DOUBLE_EQ(.37,ControlObject::get(ConfigKey(WRx3BeatFx::unitGroup(),"mix")));
+    EXPECT_EQ(1,ControlObject::get(ConfigKey(WRx3BeatFx::unitGroup(),"group_[Channel2]_enable")));
+    for (int deck=1;deck<=2;++deck) {
+        const auto group=QString("[Channel%1]").arg(deck);
+        EXPECT_EQ(1,ControlObject::get(ConfigKey(group,"keylock")));
+        EXPECT_EQ(1,ControlObject::get(ConfigKey(group,"quantize")));
+        EXPECT_EQ(1,ControlObject::get(ConfigKey(group,"rx3_quantize_beats")));
+        const auto quick=effects->getQuickEffectChain(group);
+        ASSERT_TRUE(quick);EXPECT_EQ("org.mixxx.effects.filter",quick->getEffectSlot(0)->id());
+        EXPECT_DOUBLE_EQ(.5,quick->getSuperParameter());
+        EXPECT_EQ(1,ControlObject::get(ConfigKey(quick->group(),"enabled")));
+        EXPECT_EQ(1,ControlObject::get(ConfigKey(quick->getEffectSlot(0)->getGroup(),"enabled")));
+    }
+    ControlObject::set(ConfigKey("[RX3BeatFx]","toggle"),1);
+    ControlObject::set(ConfigKey("[RX3BeatFx]","toggle"),0);
+    EXPECT_EQ(1,enabled());EXPECT_EQ(1,ControlObject::get(ConfigKey(slot->getGroup(),"enabled")));
+}
+
+TEST_F(Rx3BeatFxTest, CraniumRebuildDoesNotResetLiveEffectsOrDeckToggles) {
+    struct UiServicesScope {
+        UiServicesScope() { WaveformWidgetFactory::createInstance(); }
+        ~UiServicesScope() { WaveformWidgetFactory::destroy(); }
+    } uiServices;
+    auto controls=craniumDecks();
+    config()->setValue(ConfigKey("[RX3Settings]","quantize_beat"),0.5);
+    ASSERT_TRUE(initializeCraniumPerformance(config(),effects.get()));
+    EXPECT_DOUBLE_EQ(.5,ControlObject::get(ConfigKey("[Channel1]","rx3_quantize_beats")));
+    ControlObject::set(ConfigKey("[Channel1]","quantize"),0);
+    ControlObject::set(ConfigKey("[Channel2]","keylock"),0);
+    config()->setValue(ConfigKey("[RX3Settings]","quantize1"),1);
+    config()->setValue(ConfigKey("[RX3Settings]","quantize2"),0);
+    QWidget canvas;
+    auto* navigation=new QWidget(&canvas);
+    navigation->setObjectName("CraniumTouchNavigation");
+    // Rebuilding Settings must not restore stale saved values over live buttons.
+    WRx3Shortcut shortcut(config(),effects.get(),&canvas);
+    load("org.mixxx.effects.echo");
+    EXPECT_FALSE(initializeCraniumPerformance(config(),effects.get()));
+    EXPECT_EQ("org.mixxx.effects.echo",slot->id());
+    EXPECT_EQ(0,ControlObject::get(ConfigKey("[Channel1]","quantize")));
+    EXPECT_EQ(1,ControlObject::get(ConfigKey("[Channel2]","quantize")));
+    EXPECT_EQ(0,ControlObject::get(ConfigKey("[Channel2]","keylock")));
+    EXPECT_EQ(1,ControlObject::get(ConfigKey("[Channel1]","keylock")));
+}
+
+TEST_F(Rx3BeatFxTest, CraniumRejectsInvalidSavedQuantizeIntervalAndSelectsMasterIfUnrouted) {
+    auto controls=craniumDecks();
+    config()->setValue(ConfigKey("[RX3Settings]","quantize_beat"),9.0);
+    for(const auto& group : {"[Master]","[Channel1]","[Channel2]"})
+        ControlObject::set(ConfigKey(WRx3BeatFx::unitGroup(),QString("group_%1_enable").arg(group)),0);
+    ASSERT_TRUE(initializeCraniumPerformance(config(),effects.get()));
+    EXPECT_EQ(1,ControlObject::get(ConfigKey("[Channel1]","rx3_quantize_beats")));
+    EXPECT_EQ(1,ControlObject::get(ConfigKey(WRx3BeatFx::unitGroup(),"group_[Master]_enable")));
+}
+
+TEST_F(Rx3BeatFxTest, HiddenBindingsProcessEveryControllerThreadPressInStableOrder) {
+    auto controls=craniumDecks();
+    QWidget parent;WRx3BeatFx panel(config(),effects.get(),&parent);panel.hide();
+    ASSERT_TRUE(initializeCraniumPerformance(config(),effects.get()));
+    const auto list=rx3BeatFxManifests(effects->getBackendManager());ASSERT_EQ(8,list.size());
+    EXPECT_EQ("org.mixxx.effects.reverb",list[0]->id());EXPECT_EQ("org.mixxx.effects.echo",list[1]->id());
+    int transitions=0;
+    QObject::connect(slot.data(),&EffectSlot::effectChanged,&parent,[&]{if(slot->isLoaded())++transitions;});
+    auto* worker=QThread::create([]{
+        ControlProxy next("[RX3BeatFx]","select_next");
+        ControlProxy beat("[RX3BeatFx]","step");
+        for(int press=0;press<103;++press) {
+            next.set(1);next.set(0);
+            if(press%3==0){beat.set(1);beat.set(0);}
+        }
+    });
+    worker->start();ASSERT_TRUE(worker->wait(5000));delete worker;
+    QCoreApplication::processEvents();
+    EXPECT_EQ(103,transitions);
+    EXPECT_EQ(list[103%8]->id(),slot->id());
+    EXPECT_EQ(0,enabled());
+    EXPECT_FALSE(panel.isVisible());
+}
+
+TEST_F(Rx3BeatFxTest, CraniumColorKnobFeedsRealLowAndHighPassProcessors) {
+    auto controls=craniumDecks();ASSERT_TRUE(initializeCraniumPerformance(config(),effects.get()));
+    const auto quick=effects->getQuickEffectChain("[Channel1]");
+    const auto filter=quick->getEffectSlot(0);
+    const auto rms=[](const std::vector<CSAMPLE>& samples){double energy=0;for(size_t i=4096;i<samples.size();++i)energy+=samples[i]*samples[i];return std::sqrt(energy/(samples.size()-4096));};
+    const auto tone=[](double hz){return [hz](int frame){return CSAMPLE(.25*std::sin(2*M_PI*hz*frame/48000));};};
+    GroupFeatureState features;
+    quick->setSuperParameter(.25,true);
+    const auto lowPass=rms(renderFx<FilterEffect,FilterGroupState>(filter,48000,8192,features,tone(100)));
+    const auto blockedHigh=rms(renderFx<FilterEffect,FilterGroupState>(filter,48000,8192,features,tone(5000)));
+    EXPECT_GT(lowPass,blockedHigh*3);
+    quick->setSuperParameter(.75,true);
+    const auto highPass=rms(renderFx<FilterEffect,FilterGroupState>(filter,48000,8192,features,tone(5000)));
+    const auto blockedLow=rms(renderFx<FilterEffect,FilterGroupState>(filter,48000,8192,features,tone(100)));
+    EXPECT_GT(highPass,blockedLow*3);
+    quick->setSuperParameter(.5,true);
+    EXPECT_NEAR(22050,rx3FxParameter(filter,"lpf")->getValue(),1);
+    EXPECT_NEAR(13,rx3FxParameter(filter,"hpf")->getValue(),1);
 }

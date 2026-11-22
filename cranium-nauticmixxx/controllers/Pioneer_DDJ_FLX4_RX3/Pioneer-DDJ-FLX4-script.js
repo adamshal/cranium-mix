@@ -358,8 +358,12 @@ PioneerDDJFLX4.changeFocusedEffectBy = function(numberOfSteps) {
     engine.setValue("[EffectRack1_EffectUnit1]", "focused_effect", focusedEffect);
 };
 
-PioneerDDJFLX4.beatFxSelectPressed = function(_channel, _control, value) {
-    if (value === 0) { return; }
+// Note Off may carry a non-zero release velocity; it is never a press.
+PioneerDDJFLX4.beatFxPress = function(value, status) {
+    return value > 0 && (status & 0xF0) !== 0x80;
+};
+PioneerDDJFLX4.beatFxSelectPressed = function(_channel, _control, value, status) {
+    if (!PioneerDDJFLX4.beatFxPress(value, status)) { return; }
     if (PioneerDDJFLX4.rx3BeatFx()) PioneerDDJFLX4.beatFxPulse("select_next", 1);
     else {
         engine.setValue(PioneerDDJFLX4.focusedFxGroup(), "next_effect", 1);
@@ -367,8 +371,8 @@ PioneerDDJFLX4.beatFxSelectPressed = function(_channel, _control, value) {
     }
 };
 
-PioneerDDJFLX4.beatFxSelectShiftPressed = function(_channel, _control, value) {
-    if (value === 0) { return; }
+PioneerDDJFLX4.beatFxSelectShiftPressed = function(_channel, _control, value, status) {
+    if (!PioneerDDJFLX4.beatFxPress(value, status)) { return; }
 
     if (PioneerDDJFLX4.rx3BeatFx()) PioneerDDJFLX4.beatFxPulse("select_previous", 1);
     else {
@@ -377,30 +381,30 @@ PioneerDDJFLX4.beatFxSelectShiftPressed = function(_channel, _control, value) {
     }
 };
 
-PioneerDDJFLX4.beatFxLeftPressed = function(_channel, _control, value) {
-    if (value === 0) { return; }
+PioneerDDJFLX4.beatFxLeftPressed = function(_channel, _control, value, status) {
+    if (!PioneerDDJFLX4.beatFxPress(value, status)) { return; }
 
     if (PioneerDDJFLX4.rx3BeatFx()) PioneerDDJFLX4.beatFxPulse("step", -1);
     else PioneerDDJFLX4.changeFocusedEffectBy(-1);
 };
 
-PioneerDDJFLX4.beatFxRightPressed = function(_channel, _control, value) {
-    if (value === 0) { return; }
+PioneerDDJFLX4.beatFxRightPressed = function(_channel, _control, value, status) {
+    if (!PioneerDDJFLX4.beatFxPress(value, status)) { return; }
 
     if (PioneerDDJFLX4.rx3BeatFx()) PioneerDDJFLX4.beatFxPulse("step", 1);
     else PioneerDDJFLX4.changeFocusedEffectBy(1);
 };
 
-PioneerDDJFLX4.beatFxOnOffPressed = function(_channel, _control, value) {
-    if (value === 0) { return; }
+PioneerDDJFLX4.beatFxOnOffPressed = function(_channel, _control, value, status) {
+    if (!PioneerDDJFLX4.beatFxPress(value, status)) { return; }
     if (PioneerDDJFLX4.rx3BeatFx()) {PioneerDDJFLX4.beatFxPulse("toggle", 1);return;}
 
     const toggleEnabled = !engine.getValue(PioneerDDJFLX4.focusedFxGroup(), "enabled");
     engine.setValue(PioneerDDJFLX4.focusedFxGroup(), "enabled", toggleEnabled);
 };
 
-PioneerDDJFLX4.beatFxOnOffShiftPressed = function(_channel, _control, value) {
-    if (value === 0) { return; }
+PioneerDDJFLX4.beatFxOnOffShiftPressed = function(_channel, _control, value, status) {
+    if (!PioneerDDJFLX4.beatFxPress(value, status)) { return; }
 
     engine.setParameter("[EffectRack1_EffectUnit1]", "mix", 0);
     engine.softTakeoverIgnoreNextValue("[EffectRack1_EffectUnit1]", "mix");

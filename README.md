@@ -31,12 +31,15 @@ The exact original commits and build fingerprints are in
 - Latest Beat FX SELECT cycling through eight supported effects, SHIFT reverse,
   ON/OFF slot/chain control, LED feedback and BEAT timing controls.
 
-The latest Beat FX button build passed 211 targeted native tests, with 10
-optional fixture checks skipped. Its final physical Pi/FLX4 audio check was
-still pending in the saved build record. Earlier UI behavior has been exercised
-on the project's Pi; this does not establish smooth performance on a 1 GB Pi.
-Track-loading stalls/heat remain unresolved, and Color FX still needs a separate
-selection workflow and audio validation. RX3 parity is a goal, not a completed claim.
+The local performance-controls update starts with REVERB selected (off until
+ON/OFF), centered FILTER on both CFX knobs, and Q / MT enabled on both decks.
+Four independent touch buttons replace the obsolete ZOOM / GRID / STATUS /
+BEAT FX tabs. FX SELECT moves through a fixed eight-effect order; SHIFT reverses
+it. See [performance controls and validation](docs/PERFORMANCE-CONTROLS.md).
+
+Physical Pi/FLX4 audio validation is still required. Track-loading stalls, heat
+and analog-output clipping remain unresolved. RX3 parity is a goal, not a
+completed claim; smooth performance on a 1 GB Pi has not been established.
 
 ## Start here
 

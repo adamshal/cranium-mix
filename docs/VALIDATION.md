@@ -57,3 +57,23 @@ startup sources separately. Host checks do not execute LightDM/Sway on ARM64,
 measure boot time or establish audio quality. The Pi is offline and hardware
 startup, USB mounting, Developer Mode, cooling/load and playback checks remain
 pending. No SD card was connected when this update was prepared.
+
+## Local performance-controls update, November 21, 2026
+
+The ARM64 Debian 12 Bookworm Release build completes. The targeted native run
+reports **212 checks: 202 passed, 10 optional fixture checks skipped, zero
+failures/errors**. This run includes new defaults/filter/queued-selection tests
+and the existing RX3 UI, waveform touch, controller and Rekordbox regression
+coverage selected by the native recipe. Totals are not directly comparable to
+historical runs that selected additional external fixtures or suites.
+
+Root host checks pass: 29 Python tests, 16 JavaScript suites, preset/FX labels,
+Windows/Linux package contracts and 40 XML parses. The native application in
+an isolated 800 x 480 headless Wayland session passes 335 UI assertions, including
+80 independent touch-toggle clicks, initial Q/MT state, REVERB selection, visible
+button bounds and fullscreen state. No physical Pi/controller/audio test is
+claimed. See PERFORMANCE-CONTROLS.md for behavior and pending hardware checks.
+
+The source changes and build outputs remain local; no GitHub push is part of
+this work. Private logs, screenshots and native test XML are retained outside
+the repository in the build directory.

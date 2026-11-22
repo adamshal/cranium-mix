@@ -96,6 +96,14 @@ class WRx3Shortcut : public QFrame {
   public:
     WRx3Shortcut(UserSettingsPointer config,EffectsManager* effects,QWidget* parent)
             : QFrame(parent),m_config(std::move(config)),m_effects(effects) {
+        // Preserve live deck toggles when rebuilding this skin's settings UI.
+        QList<QPair<ConfigKey, double>> liveCranium;
+        if (parent->findChild<QWidget*>("CraniumTouchNavigation")) {
+            for (int deck=1;deck<=2;++deck) for (const auto& key : {"quantize", "keylock"}) {
+                const ConfigKey control(QString("[Channel%1]").arg(deck), key);
+                if (ControlObject::exists(control)) liveCranium.append({control,ControlObject::get(control)});
+            }
+        }
         setObjectName("RX3Shortcut");setAttribute(Qt::WA_StyledBackground);
         setStyleSheet("#RX3Shortcut {background:#000000;color:#fff;} "
                 "#RX3Shortcut QLabel {color:#fff;background:transparent;font-family:Arial;font-size:14px;} "
@@ -250,6 +258,7 @@ class WRx3Shortcut : public QFrame {
             const auto key=ConfigKey("[RX3Settings]",QString("quantize%1").arg(deck));
             if(m_config->exists(key)) ControlObject::set(ConfigKey(group,"quantize"),m_config->getValue<double>(key));
         }
+        for (const auto& value : liveCranium) ControlObject::set(value.first,value.second);
         hide();
     }
     void setVisibleControl(bool visible) {
