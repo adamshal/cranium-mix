@@ -1,4 +1,5 @@
 #pragma once
+#include "engine/craniumoutputlimiter.h"
 #include <cmath>
 
 #include <QObject>
@@ -253,6 +254,8 @@ class EngineMixer : public QObject, public AudioSource {
     ControlObject* m_pBoothEnabled;
 
   private:
+    std::unique_ptr<ControlObject> m_craniumAudioProtected;
+    CraniumOutputLimiter m_craniumRecordLimiter;
     // Processes active channels. The sync lock channel (if any) is processed
     // first and all others are processed after. Populates m_activeChannels,
     // m_activeBusChannels, m_activeHeadphoneChannels, and

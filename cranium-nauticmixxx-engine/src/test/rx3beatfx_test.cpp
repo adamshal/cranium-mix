@@ -941,3 +941,38 @@ TEST_F(Rx3BeatFxTest, CraniumColorKnobFeedsRealLowAndHighPassProcessors) {
     EXPECT_NEAR(22050,rx3FxParameter(filter,"lpf")->getValue(),1);
     EXPECT_NEAR(13,rx3FxParameter(filter,"hpf")->getValue(),1);
 }
+
+#include "engine/enginepregain.h"
+#include "engine/craniumoutputlimiter.h"
+#include "engine/enginevumeter.h"
+#include "effects/backends/builtin/biquadfullkilleqeffect.h"
+TEST_F(Rx3BeatFxTest, CraniumCenteredTrimAndThreeQuarterBassKeepTwoDecksBelowLimiter) {
+    ControlObject protection(ConfigKey("[App]","cranium_audio_protection"),false,false,false,1);
+    ControlObject passthrough(ConfigKey("[Channel1]","passthrough"),false,false,false,0);
+    EnginePregain pregain("[Channel1]");pregain.setSpeedAndScratching(1,false);
+    ControlObject::set(ConfigKey("[Channel1]","pregain"),1);
+    ControlObject::set(ConfigKey("[ReplayGain]","ReplayGainEnabled"),0);
+    std::vector<float> warm(512,0);pregain.process(warm.data(),warm.size());
+    std::vector<float> input(16384);for(int i=0;i<8192;++i)input[2*i]=input[2*i+1]=.98f*std::sin(2*3.14159265*60*i/48000);
+    pregain.process(input.data(),input.size());
+    for(float value:input)EXPECT_LE(std::abs(value),CraniumOutputLimiter::kInputHeadroom+.0001);
+    load("org.mixxx.effects.biquadfullkilleq");
+    rx3FxParameter(slot,"low")->setValue(2); // logarithmic EQ: 3/4 = +6 dB
+    rx3FxParameter(slot,"mid")->setValue(1);rx3FxParameter(slot,"high")->setValue(1);
+    GroupFeatureState features;
+    auto eq=renderFx<BiquadFullKillEQEffect,BiquadFullKillEQEffectGroupState>(slot,48000,8192,features,[&](int i){return input[2*i];});
+    for(auto& value:eq)value*=2; // worst-case aligned two-deck overlap, no crossfader attenuation
+    CraniumOutputLimiter limiter;limiter.process(eq.data(),8192,48000);
+    EXPECT_FLOAT_EQ(1,limiter.minimumGain());
+    for(float value:eq)EXPECT_LT(std::abs(value),CraniumOutputLimiter::kCeiling);
+}
+TEST_F(Rx3BeatFxTest, CraniumPeakMeterReportsTrueAmplitudeInsteadOfEarlySaturatedVuScale) {
+    ControlObject protection(ConfigKey("[App]","cranium_audio_protection"),false,false,false,1);
+    ControlObject sampleRate(ConfigKey("[App]","samplerate"),false,false,false,48000);
+    EngineVuMeter meter("[TestCraniumMeter]");std::vector<float> signal(4096,.25f);meter.process(signal.data(),signal.size());
+    EXPECT_NEAR(.25,ControlObject::get(ConfigKey("[TestCraniumMeter]","cranium_peak")),1e-6);
+    EXPECT_EQ(0,ControlObject::get(ConfigKey("[TestCraniumMeter]","peak_indicator")));
+    std::fill(signal.begin(),signal.end(),1.1f);meter.process(signal.data(),signal.size());
+    EXPECT_NEAR(1.1,ControlObject::get(ConfigKey("[TestCraniumMeter]","cranium_peak")),1e-6);
+    EXPECT_EQ(1,ControlObject::get(ConfigKey("[TestCraniumMeter]","peak_indicator")));
+}

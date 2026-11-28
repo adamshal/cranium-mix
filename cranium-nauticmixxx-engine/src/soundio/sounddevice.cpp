@@ -16,6 +16,8 @@ SoundDevice::SoundDevice(UserSettingsPointer config, SoundManager* sm)
           m_sampleRate(SoundManagerConfig::kMixxxDefaultSampleRate),
           m_hostAPI("Unknown API"),
           m_configFramesPerBuffer(0) {
+    m_craniumAudioProtected=qEnvironmentVariableIntValue("CRANIUM_APPLIANCE")==1 ||
+        config->getValue<bool>(ConfigKey("[Cranium]","AudioProtection"),false);
 }
 
 mixxx::audio::ChannelCount SoundDevice::getNumInputChannels() const {
@@ -53,11 +55,13 @@ SoundDeviceStatus SoundDevice::addOutput(const AudioOutputBuffer& out) {
         return SoundDeviceStatus::ErrorExcessiveOutputChannel;
     }
     m_audioOutputs.append(out);
+    m_craniumOutputLimiters.emplace_back(std::make_unique<CraniumOutputLimiter>());
     return SoundDeviceStatus::Ok;
 }
 
 void SoundDevice::clearOutputs() {
     m_audioOutputs.clear();
+    m_craniumOutputLimiters.clear();
 }
 
 SoundDeviceStatus SoundDevice::addInput(const AudioInputBuffer& in) {
@@ -98,8 +102,8 @@ void SoundDevice::composeOutputBuffer(CSAMPLE* outputBuffer,
         const AudioOutputBuffer& out = m_audioOutputs.at(0);
         const CSAMPLE* pAudioOutputBuffer = out.getBuffer(); // Always Stereo
         pAudioOutputBuffer = &pAudioOutputBuffer[framesReadOffset*2];
-        SampleUtil::copyClampBuffer(outputBuffer, pAudioOutputBuffer,
-               framesToCompose * 2);
+        if(m_craniumAudioProtected)SampleUtil::copy(outputBuffer,pAudioOutputBuffer,framesToCompose*2);
+        else SampleUtil::copyClampBuffer(outputBuffer, pAudioOutputBuffer,framesToCompose*2);
     } else {
         // Reset sample for each open channel
         SampleUtil::clear(outputBuffer, framesToCompose * iFrameSize);
@@ -122,9 +126,8 @@ void SoundDevice::composeOutputBuffer(CSAMPLE* outputBuffer,
                     // iFrameBase is the "base sample" in a frame (ie. the first
                     // sample in a frame)
                     const SINT iFrameBase = iFrameNo * iFrameSize;
-                    outputBuffer[iFrameBase + iChannelBase] = SampleUtil::clampSample(
-                            (pAudioOutputBuffer[iFrameNo * 2] +
-                                    pAudioOutputBuffer[iFrameNo * 2 + 1]) / 2.0f);
+                    const auto sample=(pAudioOutputBuffer[iFrameNo*2]+pAudioOutputBuffer[iFrameNo*2+1])/2.0f;
+                    outputBuffer[iFrameBase+iChannelBase]=m_craniumAudioProtected?sample:SampleUtil::clampSample(sample);
                 }
             } else {
                 for (SINT iFrameNo = 0; iFrameNo < framesToCompose; ++iFrameNo) {
@@ -136,8 +139,8 @@ void SoundDevice::composeOutputBuffer(CSAMPLE* outputBuffer,
                     // this will make sure a sample from each channel is copied
                     for (int iChannel = 0; iChannel < iChannelCount; ++iChannel) {
                         outputBuffer[iFrameBase + iChannelBase + iChannel] =
-                                SampleUtil::clampSample(
-                                        pAudioOutputBuffer[iLocalFrameBase + iChannel]);
+                                m_craniumAudioProtected?pAudioOutputBuffer[iLocalFrameBase+iChannel]:
+                                    SampleUtil::clampSample(pAudioOutputBuffer[iLocalFrameBase+iChannel]);
 
                         // Input audio pass-through (useful for debugging)
                         //if (in)
@@ -146,6 +149,13 @@ void SoundDevice::composeOutputBuffer(CSAMPLE* outputBuffer,
                     }
                 }
             }
+        }
+    }
+    if(m_craniumAudioProtected) {
+        for(int index=0;index<m_audioOutputs.size();++index) {
+            const auto group=m_audioOutputs.at(index).getChannelGroup();
+            m_craniumOutputLimiters[index]->process(outputBuffer+group.getChannelBase(),framesToCompose,
+                    int(m_sampleRate.value()),iFrameSize,group.getChannelCount());
         }
     }
 }

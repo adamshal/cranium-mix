@@ -1,6 +1,9 @@
 #pragma once
 
 #include <QList>
+#include <vector>
+#include <memory>
+#include "engine/craniumoutputlimiter.h"
 #include <QString>
 
 #include "audio/types.h"
@@ -88,6 +91,9 @@ class SoundDevice {
     // configuring the audio devices. The actual runtime buffer size should be
     // used for any computations working with audio.
     SINT m_configFramesPerBuffer;
+    bool m_craniumAudioProtected=false;
+    // Created/reset during output configuration, never in the callback.
+    std::vector<std::unique_ptr<CraniumOutputLimiter>> m_craniumOutputLimiters;
     QList<AudioOutputBuffer> m_audioOutputs;
     QList<AudioInputBuffer> m_audioInputs;
 };

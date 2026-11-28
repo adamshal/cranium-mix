@@ -15,6 +15,9 @@ The exact original commits and build fingerprints are in
 ## What is included
 
 - CRANIUM startup branding and fullscreen appliance session, with developer access.
+- Reserved input headroom, smooth per-output limiting and peak-based FLX4 meters.
+  The prepared [audio-headroom update](docs/AUDIO-HEADROOM.md) also checks the
+  Pi's analogue mixer gain. Physical output validation is still pending.
 - Protected read-only music USB mounting, internal play history, SOURCE eject,
   confirmed system shutdown and lower-cost Pi Master Tempo processing. See
   [USB protection and audio-load repair](docs/USB-SAFETY-AND-AUDIO-LOAD.md).
@@ -42,8 +45,9 @@ Four independent touch buttons replace the obsolete ZOOM / GRID / STATUS /
 BEAT FX tabs. FX SELECT moves through a fixed eight-effect order; SHIFT reverses
 it. See [performance controls and validation](docs/PERFORMANCE-CONTROLS.md).
 
-Physical Pi/FLX4 audio validation is still required. Track-loading stalls, heat
-and analog-output clipping remain unresolved. RX3 parity is a goal, not a
+Physical Pi/FLX4 audio validation is still required. Track-loading stalls and
+heat remain unresolved. The prepared headroom/limiter repair is software-tested;
+the original analogue-output distortion still needs a physical listening check. RX3 parity is a goal, not a
 completed claim; smooth performance on a 1 GB Pi has not been established.
 
 ## Start here

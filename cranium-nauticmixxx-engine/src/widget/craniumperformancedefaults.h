@@ -9,6 +9,9 @@
 // After deck controls and saved settings exist. Runtime changes survive later
 // skin reloads and controller reconnects, while every new launch starts ready.
 inline bool initializeCraniumPerformance(UserSettingsPointer config, EffectsManager* effects) {
+    config->setValue(ConfigKey("[Cranium]","AudioProtection"),true);
+    if(ControlObject::exists(ConfigKey("[App]","cranium_audio_protection")))
+        ControlObject::set(ConfigKey("[App]","cranium_audio_protection"),1);
     if (!effects) return false;
     const auto backend = effects->getBackendManager();
     const auto reverb = backend->getManifestFromUniqueId("org.mixxx.effects.reverb");

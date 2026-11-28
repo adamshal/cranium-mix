@@ -1029,3 +1029,78 @@ TEST_F(Rx3TempoRangeTest, WideStopsAtZeroReturnsToNormalAndReachesDoubleWithMast
         }
     }
 }
+
+#include "engine/craniumoutputlimiter.h"
+#include "soundio/sounddevice.h"
+#include <random>
+#include <limits>
+
+TEST(CraniumOutputLimiterTest, TransparentBelowCeilingWithFixedTwoMillisecondDelayAndLinkedStereo) {
+    for(int rate : {44100,48000,96000,192000}) {
+        CraniumOutputLimiter limiter;limiter.reset(rate);const int delay=limiter.delayFrames();
+        std::vector<float> signal(12000*2);for(int i=0;i<12000;++i){signal[2*i]=.4f*std::sin(2*3.14159265*440*i/rate);signal[2*i+1]=signal[2*i]*.37f;}
+        auto original=signal;limiter.process(signal.data(),12000,rate);
+        for(int i=0;i<12000;++i)for(int ch=0;ch<2;++ch)EXPECT_FLOAT_EQ(i<delay?0:original[2*(i-delay)+ch],signal[2*i+ch]);
+        EXPECT_FLOAT_EQ(1,limiter.minimumGain());
+    }
+}
+TEST(CraniumOutputLimiterTest, DeliberateOverloadNeverHardClipsAcrossBlocksRatesAndAdversarialPeaks) {
+    std::mt19937 random(42);std::uniform_real_distribution<float> sample(-32,32);
+    for(int rate : {8000,44100,48000,96000,192000}) {
+        CraniumOutputLimiter limiter;std::vector<float> data(64000*2);
+        for(int i=0;i<64000;++i){data[2*i]=sample(random);data[2*i+1]=data[2*i]*.25f;}
+        data[100]=1e20f;data[101]=2.5e19f;
+        for(int pos=0;pos<64000;){const int count=std::min(64000-pos,int(random()%511)+1);limiter.process(data.data()+2*pos,count,rate);pos+=count;}
+        for(int i=0;i<64000;++i){ASSERT_TRUE(std::isfinite(data[2*i]));ASSERT_LE(std::abs(data[2*i]),CraniumOutputLimiter::kCeiling+1e-6);EXPECT_NEAR(data[2*i]*.25f,data[2*i+1],1e-6);}
+    }
+}
+TEST(CraniumOutputLimiterTest, MonoStridedOutputHasSameDelayAndLeavesOtherChannelsUntouched) {
+    CraniumOutputLimiter mono,stereo;std::vector<float>a(3000*4,.7f),b(3000*2);
+    for(int i=0;i<3000;++i){a[4*i]=i%70<35?4:-4;b[2*i]=b[2*i+1]=a[4*i];}
+    mono.process(a.data(),3000,48000,4,1);stereo.process(b.data(),3000,48000);
+    for(int i=0;i<3000;++i){EXPECT_FLOAT_EQ(a[4*i],b[2*i]);for(int j=1;j<4;++j)EXPECT_FLOAT_EQ(.7f,a[4*i+j]);}
+}
+TEST(CraniumOutputLimiterTest, CorruptSamplesBecomeFiniteAndSilenceRemainsSilent) {
+    CraniumOutputLimiter limiter;std::vector<float>data(4096,0);data[0]=std::numeric_limits<float>::infinity();data[1]=std::numeric_limits<float>::quiet_NaN();
+    limiter.process(data.data(),2048,44100);for(float value:data)EXPECT_FLOAT_EQ(0,value);
+}
+class CraniumTestSoundDevice : public SoundDevice {
+  public:
+    explicit CraniumTestSoundDevice(UserSettingsPointer c):SoundDevice(c,nullptr){m_numOutputChannels=mixxx::audio::ChannelCount::fromInt(4);}
+    using SoundDevice::composeOutputBuffer;
+    SoundDeviceStatus open(bool,int) override{return SoundDeviceStatus::Ok;}
+    bool isOpen()const override{return true;}SoundDeviceStatus close() override{return SoundDeviceStatus::Ok;}
+    void readProcess(SINT)override{}void writeProcess(SINT)override{}QString getError()const override{return {};}
+    mixxx::audio::SampleRate getDefaultSampleRate()const override{return mixxx::audio::SampleRate(48000);}
+};
+class CraniumAudioDeviceTest : public MixxxTest {};
+TEST_F(CraniumAudioDeviceTest, RealDeviceCompositionProtectsRcaMainAndHeadphonesIndependentlyWithoutFirstClamping) {
+    config()->setValue(ConfigKey("[Cranium]","AudioProtection"),true);CraniumTestSoundDevice device(config());device.setSampleRate(mixxx::audio::SampleRate(48000));
+    std::vector<float> loud(6000*2),quiet(6000*2),output(6000*4);
+    for(int i=0;i<6000;++i){loud[2*i]=3*std::sin(2*3.14159265*440*i/48000);loud[2*i+1]=loud[2*i]*.5f;quiet[2*i]=quiet[2*i+1]=.1f;}
+    ASSERT_EQ(SoundDeviceStatus::Ok,device.addOutput(AudioOutputBuffer(AudioOutput(AudioPathType::Main,0,mixxx::audio::ChannelCount::stereo()),loud.data())));
+    ASSERT_EQ(SoundDeviceStatus::Ok,device.addOutput(AudioOutputBuffer(AudioOutput(AudioPathType::Headphones,2,mixxx::audio::ChannelCount::stereo()),quiet.data())));
+    device.composeOutputBuffer(output.data(),6000,0,4);
+    for(int i=100;i<6000;++i){EXPECT_LE(std::abs(output[4*i]),CraniumOutputLimiter::kCeiling+1e-6);EXPECT_NEAR(output[4*i]*.5f,output[4*i+1],1e-6);EXPECT_FLOAT_EQ(.1f,output[4*i+2]);EXPECT_FLOAT_EQ(.1f,output[4*i+3]);}
+}
+TEST_F(CraniumAudioDeviceTest, OneStereoPiOutputAndMonoUseProtectionWithReadOffsets) {
+    config()->setValue(ConfigKey("[Cranium]","AudioProtection"),true);
+    for(bool mono:{false,true}) {
+        CraniumTestSoundDevice device(config());device.setSampleRate(mixxx::audio::SampleRate(44100));
+        std::vector<float>data(4096*2,3),output(2048*2);
+        ASSERT_EQ(SoundDeviceStatus::Ok,device.addOutput(AudioOutputBuffer(AudioOutput(AudioPathType::Main,0,mono?mixxx::audio::ChannelCount::mono():mixxx::audio::ChannelCount::stereo()),data.data())));
+        device.composeOutputBuffer(output.data(),2048,13,mono?1:2);
+        EXPECT_NEAR(CraniumOutputLimiter::kCeiling,output[1500],1e-6);
+        for(int i=0;i<2048*(mono?1:2);++i)EXPECT_LE(std::abs(output[i]),CraniumOutputLimiter::kCeiling+1e-6);
+    }
+}
+
+TEST(CraniumOutputLimiterTest, SustainedBassOverloadIsAttenuatedWithoutFlatteningItsWaveform) {
+    constexpr int rate=48000,frames=4*rate;std::vector<float> data(frames*2),original(frames);
+    for(int i=0;i<frames;++i)data[2*i]=data[2*i+1]=original[i]=3*std::sin(2*3.141592653589793*40*i/rate);
+    CraniumOutputLimiter limiter;limiter.process(data.data(),frames,rate);const int delay=limiter.delayFrames();
+    double cross=0,energy=0;for(int i=frames-rate;i<frames;++i){const double input=original[i-delay];cross+=input*data[2*i];energy+=input*input;}
+    const double gain=cross/energy;double error=0,outEnergy=0;
+    for(int i=frames-rate;i<frames;++i){const double residual=data[2*i]-gain*original[i-delay];error+=residual*residual;outEnergy+=double(data[2*i])*data[2*i];}
+    EXPECT_LT(std::sqrt(error/outEnergy),.0001); // < 0.01% waveform error in steady limiting
+}

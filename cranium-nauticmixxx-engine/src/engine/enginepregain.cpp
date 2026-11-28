@@ -1,4 +1,5 @@
 #include "engine/enginepregain.h"
+#include "engine/craniumoutputlimiter.h"
 
 #include "control/controlaudiotaperpot.h"
 #include "control/controlobject.h"
@@ -23,7 +24,8 @@ ControlPotmeter* EnginePregain::s_pDefaultBoost = nullptr;
 ControlObject* EnginePregain::s_pEnableReplayGain = nullptr;
 
 EnginePregain::EnginePregain(const QString& group)
-        : m_dSpeed(0.0),
+        : m_craniumAudioProtected("[App]","cranium_audio_protection",ControlFlag::AllowMissingOrInvalid),
+          m_dSpeed(0.0),
           m_dOldSpeed(0.0),
           m_dNonScratchSpeed(1.0),
           m_scratching(false),
@@ -145,6 +147,8 @@ void EnginePregain::process(CSAMPLE* pInOut, const int iBufferSize) {
         speedGain = math_min(kMaxTotalGainBySpeed / totalGain, speedGain);
     }
     totalGain *= static_cast<CSAMPLE_GAIN>(speedGain);
+    // Preserve the reserve after vinyl-speed gain compensation as well.
+    if(m_craniumAudioProtected.toBool())totalGain*=CraniumOutputLimiter::kInputHeadroom;
 
     if ((m_dSpeed * m_dOldSpeed < 0) && m_scratching) {
         // direction changed, go though zero if scratching

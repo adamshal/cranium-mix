@@ -72,6 +72,13 @@ with (state / 'app.lock').open('w') as lock:
     for attempt in range(4):
         with logfile.open('a') as log:
             try:
+                if attempt==0 and selection=='nauticmixxx':
+                    try:
+                        result=subprocess.run(['/usr/bin/python3','/usr/local/bin/cranium-appliance','cap-analog'],
+                            capture_output=True,text=True,timeout=10)
+                        log.write('CRANIUM analog output: '+result.stdout[:2000]+'\n')
+                    except (OSError,subprocess.TimeoutExpired) as error:
+                        log.write('CRANIUM analog mixer check unavailable: '+str(error)+'\n')
                 app = subprocess.Popen(command, env=env, stdout=log, stderr=log)
                 (state / 'app.pid').write_text(str(app.pid) + '\n')
                 try:

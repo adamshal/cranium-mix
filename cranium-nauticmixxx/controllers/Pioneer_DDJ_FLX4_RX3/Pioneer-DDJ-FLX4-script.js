@@ -233,8 +233,11 @@ PioneerDDJFLX4.init = function() {
     PioneerDDJFLX4.beatFxSelector.channel2 = null;
     engine.setValue("[EffectRack1_EffectUnit1]", "show_focus", 1);
 
-    engine.makeConnection("[Channel1]", "vu_meter", PioneerDDJFLX4.vuMeterUpdate);
-    engine.makeConnection("[Channel2]", "vu_meter", PioneerDDJFLX4.vuMeterUpdate);
+    const protectedAudio=engine.getValue("[App]","cranium_audio_protection")>0;
+    const meter=protectedAudio?"cranium_peak":"vu_meter";
+    const meterCallback=protectedAudio?PioneerDDJFLX4.peakMeterUpdate:PioneerDDJFLX4.vuMeterUpdate;
+    engine.makeConnection("[Channel1]",meter,meterCallback);
+    engine.makeConnection("[Channel2]",meter,meterCallback);
 
     PioneerDDJFLX4.toggleLight(PioneerDDJFLX4.lights.deck1.vuMeter, false);
     PioneerDDJFLX4.toggleLight(PioneerDDJFLX4.lights.deck2.vuMeter, false);
@@ -294,6 +297,16 @@ PioneerDDJFLX4.waveformZoom = function(midichan, control, value, status, group) 
 //
 // Channel level lights
 //
+
+// Real sample-peak dBFS instead of Mixxx's averaged logarithmic VU value.
+// Reserve the top MIDI level for actual internal overload, with visible room
+// above ordinary levels. Physical LED thresholds still need a controller check.
+PioneerDDJFLX4.peakMeterUpdate = function(peak,group) {
+    const level=!Number.isFinite(peak)||peak<=0?0:peak>=1?127:
+        Math.round(100*Math.max(0,Math.min(1,(20*Math.log10(peak)+48)/48)));
+    if(group==="[Channel1]")midi.sendShortMsg(0xB0,0x02,level);
+    else if(group==="[Channel2]")midi.sendShortMsg(0xB1,0x02,level);
+};
 
 PioneerDDJFLX4.vuMeterUpdate = function(value, group) {
     const newVal = value * 127;

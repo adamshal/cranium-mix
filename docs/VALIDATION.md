@@ -128,3 +128,35 @@ The Mac can access the Pi boot partition, not its Linux root logs without
 administrator/device access; the updated installer collects bounded old logs
 on the next Pi boot. Hardware audio, unmount success/busy cases and thermal/power
 behavior remain pending. GitHub is unchanged.
+
+## Audio headroom / output protection, November 28, 2026
+
+The ARM64 Bookworm native Release build reports 289 checks: 272 passed,
+17 optional external fixture checks skipped, zero failures/errors. The filter
+now includes the real output-limiter/device tests, existing mixer/transport and
+audio-taper suites alongside all prior RX3/Rekordbox checks. The build recipe
+uses that filter for future audio changes. Root host checks pass: 34 Python
+tests, 18 controller JavaScript suites and existing package/preset/XML contracts.
+The native 800 x 480 GUI run passes 358 assertions and retains the prior controls.
+
+Real EnginePregain and Biquad EQ tests reserve 15 dB at unity trim; the modeled
+75% bass boost remains below the limiter even for aligned two-deck summing.
+SoundDevice composition tests prove that real Pi-style stereo/mono output and
+independent main/headphone groups receive protection before hard clipping,
+including read offsets. Limiter tests cover fixed-delay transparency, rates,
+random blocks/large peaks, linked channels, invalid float sanitization with
+Release fast-math, and low-frequency waveform preservation during overload.
+
+A separate ARM64 48 kHz generated-sine DSP comparison at input peak 3.0 measured
+steady-state THD+N below 0.001% at 40, 440 and 10000 Hz; the old hard clamp
+measured roughly 31%. Normal signals stay unchanged except for ~2 ms lookahead.
+These are isolated software measurements, not physical Pi or acoustic results.
+Analogue helper tests verify a positive built-in headphone gain cap, retention
+of quieter and per-channel levels, missing-scale/failed verification handling,
+and no USB/HDMI volume changes. The actual Pi mixer setting is still unknown.
+
+The user confirmed Pi 3.5 mm output, distortion with one deck, and improvement
+when bass/trim are reduced. Actual DAC/speaker listening, intersample true-peak
+performance and physical FLX4 LED thresholds remain unverified. This update is
+prepared for a future SD transfer and does not touch the damaged music USB.
+No GitHub publication is part of the work. See AUDIO-HEADROOM.md.
