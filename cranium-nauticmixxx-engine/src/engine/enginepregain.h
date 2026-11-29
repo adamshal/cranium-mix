@@ -1,7 +1,6 @@
 #pragma once
 
 #include "engine/engineobject.h"
-#include "control/pollingcontrolproxy.h"
 #include "util/performancetimer.h"
 
 class ControlAudioTaperPot;
@@ -29,7 +28,6 @@ class EnginePregain : public EngineObject {
     void collectFeatures(GroupFeatureState* pGroupFeatures) const override;
 
   private:
-    PollingControlProxy m_craniumAudioProtected;
     double m_dSpeed;
     double m_dOldSpeed;
     double m_dNonScratchSpeed;

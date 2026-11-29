@@ -1104,3 +1104,15 @@ TEST(CraniumOutputLimiterTest, SustainedBassOverloadIsAttenuatedWithoutFlattenin
     for(int i=frames-rate;i<frames;++i){const double residual=data[2*i]-gain*original[i-delay];error+=residual*residual;outEnergy+=double(data[2*i])*data[2*i];}
     EXPECT_LT(std::sqrt(error/outEnergy),.0001); // < 0.01% waveform error in steady limiting
 }
+
+TEST_F(CraniumAudioDeviceTest, NormalPiOutputRetainsOriginalSampleLevelRatherThanApplyingAFixedPad) {
+    config()->setValue(ConfigKey("[Cranium]","AudioProtection"),true);
+    CraniumTestSoundDevice device(config());device.setSampleRate(mixxx::audio::SampleRate(48000));
+    constexpr int frames=8192;std::vector<float> input(frames*2),output(frames*2);
+    for(int i=0;i<frames;++i){input[2*i]=.6f*std::sin(2*3.141592653589793*440*i/48000);input[2*i+1]=input[2*i]*.5f;}
+    ASSERT_EQ(SoundDeviceStatus::Ok,device.addOutput(AudioOutputBuffer(AudioOutput(AudioPathType::Main,0,mixxx::audio::ChannelCount::stereo()),input.data())));
+    device.composeOutputBuffer(output.data(),frames,0,2);CraniumOutputLimiter reference;reference.reset(48000);const int delay=reference.delayFrames();
+    double energyIn=0,energyOut=0;
+    for(int i=delay;i<frames;++i)for(int channel=0;channel<2;++channel){const auto expected=input[(i-delay)*2+channel];EXPECT_FLOAT_EQ(expected,output[2*i+channel]);energyIn+=double(expected)*expected;energyOut+=double(output[2*i+channel])*output[2*i+channel];}
+    EXPECT_NEAR(1.0,energyOut/energyIn,1e-7);
+}

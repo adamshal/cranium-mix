@@ -160,3 +160,29 @@ when bass/trim are reduced. Actual DAC/speaker listening, intersample true-peak
 performance and physical FLX4 LED thresholds remain unverified. This update is
 prepared for a future SD transfer and does not touch the damaged music USB.
 No GitHub publication is part of the work. See AUDIO-HEADROOM.md.
+
+## Volume-preserving correction, November 28, 2026
+
+The previous 15 dB fixed-pad candidate was rejected before deployment because
+the user reported an already quiet output. That pad is removed. EnginePregain
+is restored byte-for-byte to its pre-candidate behavior, retaining unity trim
+and original ReplayGain/vinyl-speed handling. The original engine already uses
+floating-point processing; final hard clipping needed protection, not permanent
+attenuation of every track.
+
+The rebuilt ARM64 Bookworm run reports 290 checks: 273 passed, 17 optional
+fixture checks skipped, no failures/errors. New/updated cases prove exact
+sample-level and RMS preservation through the real Pi-style SoundDevice output
+at normal levels, unity trim without a pad, and protected output from actual
+Biquad EQ plus aligned two-deck boosts. Boosted full-scale tracks can engage
+gain reduction rather than clipping. All existing limiter quality/bounds,
+mixer/transport, USB and prior feature regressions remain selected.
+
+Root host checks pass: 34 Python tests, 18 JavaScript suites, preset/package/XML
+contracts. The isolated 800 x 480 GUI check is rerun before packaging. The new
+installer diagnostic reads the actual built-in headphone mixer before any
+positive-boost cap so that low hardware output gain can be identified on the
+next Pi boot. No unknown device gain is automatically raised. Physical jack
+listening, actual hardware gain and speaker level are still unverified.
+The new prepared package supersedes the uninstalled fixed-pad candidate;
+GitHub and the SD card remain untouched.

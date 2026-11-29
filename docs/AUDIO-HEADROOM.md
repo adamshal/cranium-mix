@@ -1,88 +1,80 @@
-# Audio headroom and protected outputs
+# Output protection with normal playback level preserved
 
-This update addresses gain-dependent distortion reported on the Pi 4's 3.5 mm
-output with one or two decks, centered trim and bass boosted above center.
-The physical Pi was offline during implementation. This package is prepared
-for a future SD transfer; it is not a confirmed hardware audio fix yet.
+This is the volume-preserving revision of the prepared clipping update. The
+prior, uninstalled candidate applied a fixed 15 dB deck reduction. The user
+correctly rejected that tradeoff because the Pi's 3.5 mm output already felt
+quiet. That fixed reduction has been removed. Do not deploy the superseded
+15 dB candidate.
 
-## Findings
+## What the trace establishes
 
-The original deck pre-gain path allowed a normalized full-scale track through
-at unity trim with no reserved level for EQ boosts or summing. EQ bands can add
-up to about 12 dB, and combining two aligned sources can add another 6 dB.
-Internal float samples can represent that, but SoundDevice::composeOutputBuffer
-hard-clamped them to full scale at the physical output. There was no final
-limiter ahead of that clamp. This is a concrete digital-overload path, not proof
-that every reported artifact was digital clipping.
+The engine already processes the mix as floating-point samples, which can carry
+levels above 1.0 internally. A permanent input pad was not required to preserve
+that processing headroom. The concrete digital clipping path was at the sound
+device: output conversion hard-clamped samples above full scale with no final
+limiter ahead of the clamp. That flattens the waveform instead of managing gain.
 
-The stock FLX4 mapping also sent the averaged/logarithmic Mixxx VU value directly
-to the controller. That value can saturate below a full-scale sample peak.
-It was not a calibrated sample-peak overload indication. The Pi's analogue mixer
-can be a separate post-software gain stage; its actual setting could not be read
-without the Pi, so the update checks it on startup rather than assuming a value.
+The physical report was one or two decks, Pi 3.5 mm output, centered trim and
+bass boosted above center, with distortion improving as trim/bass were reduced.
+This is consistent with overload, but it does not establish every device's
+analogue gain or the actual acoustic cause. A hot digital mix can clip while a
+later low device/output gain makes the overall sound quiet. Those stages must
+be measured rather than compensated with an arbitrary pad or boost.
 
-## Changes
+## Current behavior
 
-- Appliance mode reserves 15 dB in each deck/preview/sampler before EQ. Trim
-  center remains unity as a user control; the fixed reserve follows vinyl-speed
-  gain compensation so that speed changes do not silently consume the reserve.
-- Each physical audio output group has its own stereo-linked lookahead limiter
-  before conversion/clamping, including a one-stereo-output Pi jack, FLX4 main
-  and cue pairs, mono outputs, booth and routed deck/bus outputs. An overload in
-  one output does not reduce an independent cue/output group.
-- Protection uses a -1 dBFS sample-peak ceiling, approximately 2 ms audio delay,
-  1 ms gain smoothing, 50 ms hold and 200 ms release. The hold prevents sustained
-  low bass from modulating gain on each cycle. Below the ceiling the output is
-  unchanged except for the fixed delay. This is not a certified true-peak limiter.
-- The limiter uses fixed buffers and an allocation-free, lock-free sample loop.
-  It handles variable callback sizes/read offsets and sample-rate changes. A
-  bit-level finite check works with the engine's fast-math Release flags.
-- Internal recording/broadcast samples get the same ceiling protection before
-  the sidechain consumes them. Existing output routing and hardware buffer
-  sizes are preserved. The added DSP delay is separate from hardware latency.
-- In appliance mode, FLX4 meters subscribe to actual per-deck sample peaks with
-  decay, map those through a dBFS scale and reserve the top MIDI level for
-  internal overload. Stock Mixxx retains its original meter callback. The exact
-  physical FLX4 LED thresholds still require a controller check.
-- Before native audio opens, a bounded helper checks only the bcm2835 Headphones
-  card by stable ID. If its reported hardware mixer gain is positive, it caps it
-  at 0 dB and verifies the result. Lower saved levels are retained; USB/HDMI
-  cards, FLX4 RCA volume and devices without a reported dB scale are untouched.
-  Missing tools/devices do not prevent app startup, and the result is logged.
+- No fixed deck attenuation or output makeup gain. EnginePregain retains the
+  original unity-trim behavior, ReplayGain and vinyl-speed compensation.
+- Below the protection ceiling, each physical output is unchanged except for
+  the fixed lookahead delay. Native tests compare exact output samples and RMS
+  energy with the original signal, not just an isolated limiter function.
+- Peaks that exceed -1 dBFS receive smooth stereo-linked gain reduction before
+  device conversion. The limiter uses ~2 ms audio delay, 1 ms gain smoothing,
+  50 ms hold and 200 ms release. It is a sample-peak limiter, not a certified
+  true-peak limiter. A near-full-scale track can require about 1 dB reduction
+  to meet that ceiling; there is no blanket 15 dB loss.
+- Each configured physical output group is independent, including Pi stereo,
+  mono, FLX4 main and cue, booth and routed deck/bus outputs. One overloaded
+  group does not turn down an unrelated cue group. Recording/broadcast samples
+  are protected separately before sidechain consumption.
+- Fixed buffers and an allocation-free, lock-free sample loop handle variable
+  blocks/read offsets and sample rates. Bit-level finite checks work with the
+  engine's fast-math Release flags. Hardware buffer sizes/routing are unchanged.
+- FLX4 metering uses real per-deck peaks and a dBFS mapping in appliance mode,
+  reserving the top MIDI level for internal overload. The stock mapping retains
+  its original callback. Physical LED thresholds still require verification.
+- A bounded startup check only removes positive hardware boost on the verified
+  bcm2835 Headphones card and verifies the result. Lower saved levels are not
+  raised; USB/HDMI/FLX4 output controls are untouched. The installer also captures
+  saved software gain settings and the actual analogue mixer reading before
+  this check, so a low device volume
+  can be diagnosed. No present hardware mixer level has been assumed or measured
+  from the offline Mac.
 
-## Use
-
-A centered trim and reasonable EQ boost should now have useful room. Use the
-speaker's input/volume control for room loudness. The nominal software level is
-lower to reserve that room; pushing every control to maximum can still cause
-heavy limiting. Red still indicates internal overload and a reason to reduce
-trim/EQ. Limiting prevents digital flat-topping at the tested output stage;
-it cannot restore an already clipped recording or guarantee undistorted sound
-from every analogue jack, cable, speaker input or power amplifier.
-
-The existing USB protections, MT/Q defaults, lower-cost Pi pitch processing,
-FX behavior, WIDE mode and appliance startup remain in the package. It does not
-repair the damaged music USB or change the instruction to leave it untouched.
+Full-scale music plus EQ boosts or two-deck overlap can engage the limiter.
+Heavy overload still means gain reduction and potentially audible compression;
+no finite output can provide unlimited clean gain. A red indication remains a
+reason to check gain staging, even though the protected digital output does not
+hard-clip. This cannot repair already clipped source audio or certify the Pi
+analogue jack, cable, speaker input or amplifier without a physical test.
 
 ## Validation
 
-Native tests exercise real EnginePregain plus the actual Biquad EQ with full-scale
-60 Hz input, centered trim, 75% bass boost and two aligned decks. This remains
-below the limiter without gain reduction. Limiter tests cover transparency,
-linked stereo, mono/strided output, variable blocks, 8-192 kHz, adversarial peaks,
-non-finite input and sustained bass overload. Actual SoundDevice composition
-checks cover Pi-style stereo, mono, read offsets and independent main/cue outputs
-and verify that samples are not first hard-clipped. Existing mixer and playback
-regressions are included in the final run.
+The prior transparent/overload, stereo, mono, sample-rate, variable-block,
+non-finite and waveform-shape tests are retained. The new acceptance cases prove
+that unity trim preserves the original track and normal Pi-style device output
+preserves sample level and RMS energy. Actual Biquad EQ plus aligned two-deck
+boosts now deliberately test limiting, instead of demanding low output via a
+fixed pad.
 
-A separate ARM64 Bookworm DSP measurement uses 48 kHz generated stereo sines,
-4 seconds per case, and steady-state analysis over the final second. At input
-peak 3.0 (+9.54 dBFS), measured THD+N is below 0.001% at 40, 440 and 10000 Hz,
-versus roughly 31% for the old hard clamp. Normal peak-0.3 cases stay unchanged.
-This is an isolated software measurement in the builder VM, not an acoustic,
-true-peak, Pi DAC, FLX4 RCA or CPU-capacity certification.
+The standalone ARM64 DSP measurements are unchanged: at 48 kHz, input peak 3.0,
+steady-state generated-sine THD+N was below 0.001% at 40, 440 and 10000 Hz,
+versus roughly 31% for hard clipping. Normal peak-0.3 signals pass unchanged.
+These are software measurements in the builder VM, not physical listening,
+true-peak certification or Pi DAC/FLX4 RCA performance measurements.
 
-Host tests check the analogue cap/verification paths and meter behavior. Final
-native totals, GUI checks and package checksums are in the private build handoff.
-Physical one/two-deck listening, Pi analogue output level and controller LED
-calibration must be verified at the next hardware session before the demo.
+The revision retains USB protection, internal history, Q/MT/FX/WIDE behavior and
+appliance startup. The damaged music USB remains untouched. Package hashes and
+final native/host/GUI totals are in the private build handoff. It is prepared
+for a future SD transfer, with actual one/two-deck Pi listening and device-level
+inspection still required before the demo.

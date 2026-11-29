@@ -26,6 +26,31 @@ def capture():
     for node in sorted(Path('/dev/snd').glob('midi*')):
         value=node.stat()
         evidence['midi_nodes'].append({'name':node.name,'mode':stat.filemode(value.st_mode),'uid':value.st_uid,'gid':value.st_gid})
+    evidence['saved_software_audio_levels']={}
+    try:
+        profile=Path('/home/pi/.cranium-nauticmixxx/mixxx.cfg')
+        if not profile.is_symlink():
+            with profile.open() as stream:lines=stream.read(65536).splitlines()
+            group=''
+            for line in lines:
+                line=line.strip()
+                if line.startswith('['):group=line;continue
+                if group not in ('[Master]','[Main]','[Channel1]','[Channel2]'):continue
+                fields=line.split(maxsplit=1)
+                if len(fields)==2 and fields[0] in ('gain','volume','pregain','headGain','headMix','booth_gain'):
+                    try:evidence['saved_software_audio_levels'][group+' '+fields[0]]=float(fields[1])
+                    except ValueError:pass
+    except OSError:pass
+    # Capture actual hardware output levels BEFORE the new launcher caps any
+    # positive headphone boost. Read only; never raise an unknown device level.
+    if 'bcm2835 Headphones' in evidence['audio'].get('cards',''):
+        evidence['analog_mixer']={}
+        for control in ('Headphone','PCM'):
+            try:
+                result=subprocess.run(['amixer','-c','Headphones','sget',control],capture_output=True,text=True,timeout=3)
+                evidence['analog_mixer'][control]={'code':result.returncode,'text':(result.stdout+result.stderr)[-4000:]}
+                if result.returncode==0:break
+            except (OSError,subprocess.TimeoutExpired):evidence['analog_mixer'][control]={'status':'unavailable'}
     # Bounded diagnostic copies before replacing the app. Never touch music USBs.
     evidence['previous_app']={}
     for name in ('startup-performance.json','performance.json','nauticmixxx.log','media.log'):

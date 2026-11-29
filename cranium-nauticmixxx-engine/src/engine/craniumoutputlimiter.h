@@ -13,7 +13,6 @@
 class CraniumOutputLimiter {
   public:
     static constexpr float kCeiling=0.891250938f; // -1 dBFS sample peak
-    static constexpr float kInputHeadroom=0.177827941f; // -15 dB before EQ
     CraniumOutputLimiter() { reset(44100); }
     void reset(int sampleRate) {
         m_sampleRate=std::max(1000,sampleRate);

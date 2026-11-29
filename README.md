@@ -15,7 +15,7 @@ The exact original commits and build fingerprints are in
 ## What is included
 
 - CRANIUM startup branding and fullscreen appliance session, with developer access.
-- Reserved input headroom, smooth per-output limiting and peak-based FLX4 meters.
+- Normal playback gain preserved, smooth per-output limiting and peak-based FLX4 meters.
   The prepared [audio-headroom update](docs/AUDIO-HEADROOM.md) also checks the
   Pi's analogue mixer gain. Physical output validation is still pending.
 - Protected read-only music USB mounting, internal play history, SOURCE eject,
