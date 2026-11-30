@@ -1,5 +1,19 @@
 # Validation and current limits
 
+Latest local performance shutdown shortcut: see
+[PERFORMANCE-SHUTDOWN.md](PERFORMANCE-SHUTDOWN.md). ARM64 Bookworm selection:
+380 executed, 363 passed, 17 optional fixture skips, zero failures/errors and
+three preexisting disabled tests. Four new native tests cover two-tap intent,
+expiry/hide cancellation, rechecked refusal, shared shutdown progress and audio
+setup blocking. The real 800 x 480 staged app passes 390 GUI assertions,
+including visible red confirmation, a usable touch target, navigation/timeout
+reset and actual second-tap routing with power actions explicitly disabled.
+It exits normally with code 0. Host checks pass (82 helper tests, two collector
+tests, 18 controller suites and existing package/preset/XML checks). Physical
+Pi shutdown/USB acceptance remains pending; no OS power-off is run in tests.
+This package includes the preceding USB-lifecycle repair and changes no audio
+DSP, gain, routing or controller mappings. Source and package remain local.
+
 Latest local USB-lifecycle update: see [USB-LIFECYCLE.md](USB-LIFECYCLE.md).
 The ARM64 Bookworm release selection executes 376 checks: 359 pass, 17 optional
 fixture checks skip, zero failures/errors; three existing disabled tests remain.

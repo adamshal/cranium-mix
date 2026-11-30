@@ -30,6 +30,9 @@ The exact original commits and build fingerprints are in
   [startup/update notes](docs/APPLIANCE-STARTUP.md); Pi verification is pending.
 - The adapted 800 x 480 performance layout and persistent SOURCE, BROWSE,
   TAG LIST, PLAYLIST, SEARCH, MENU and INFO navigation.
+- A performance-screen SHUT DOWN shortcut beneath INFO: tap once for red
+  CONFIRM, tap again within five seconds for safe shutdown. See
+  [performance shutdown](docs/PERFORMANCE-SHUTDOWN.md).
 - Rekordbox USB browsing, playlist touch navigation, and imported grids/key/cues
   preserved when loading tracks by drag-and-drop.
 - Harmonic key browsing with live master-key highlights and four progressively

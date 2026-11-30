@@ -119,6 +119,12 @@ checkout for guard conditions, recovery override and validation limits.
 
 ## Protected USB removal and shutdown
 
+In performance mode, SHUT DOWN beneath INFO turns red and says CONFIRM on the
+first tap. Tap again within five seconds to begin safe shutdown. Waiting or
+leaving performance mode cancels confirmation. The second tap opens embedded
+shutdown progress and uses the same USB checks as MENU → SYSTEM → SHUT DOWN;
+no third tap or desktop window is needed. Stop playback and recording first.
+
 Music sources must pass both kernel block-device and filesystem read-only
 checks before appliance browsing. History and diagnostics stay on internal
 storage. SOURCE → EJECT USB unloads stopped tracks, unmounts every partition on

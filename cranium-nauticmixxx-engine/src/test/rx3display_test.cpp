@@ -3424,6 +3424,52 @@ TEST_F(Rx3ReferenceScaleTest, UsbShutdownShowsProgressAndRecoversControlsOnFailu
     EXPECT_TRUE(settings.findChild<QPushButton*>("CraniumSettingsBack")->isEnabled());
     EXPECT_TRUE(settings.findChild<QPushButton*>("CraniumSettingsTab0")->isEnabled());
 }
+#include "widget/craniumshutdownbutton.h"
+TEST_F(Rx3ReferenceScaleTest, PerformanceShutdownConfirmsOnceAndUsesSettingsUsbProgress) {
+    int requests=0;rx3::StorageNotice finish;
+    CraniumSettings::Services services;
+    services.shutdown=[&](auto progress,auto complete){++requests;progress("Safely unmounting USBs");finish=complete;};
+    QWidget host;CraniumSettings settings(services,&host);
+    CraniumShutdownButton shortcut(&host,[]{return QString();},[&]{settings.startConfirmedShutdown();},[](QString){FAIL()<<"Unexpected refusal";});
+    EXPECT_EQ("SHUT DOWN",shortcut.text());EXPECT_FALSE(shortcut.property("confirmation").toBool());
+    shortcut.click();EXPECT_EQ(0,requests);EXPECT_EQ("CONFIRM",shortcut.text());EXPECT_TRUE(shortcut.property("confirmation").toBool());
+    shortcut.click();EXPECT_EQ(1,requests);ASSERT_TRUE(finish);
+    EXPECT_EQ("Safely unmounting USBs",settings.findChild<QLabel*>("CraniumSettingsNotice")->text());
+    EXPECT_FALSE(settings.findChild<QPushButton*>("CraniumShutdown")->isEnabled());
+    settings.startConfirmedShutdown();EXPECT_EQ(1,requests); // No duplicate teardown.
+    finish("USB is busy. Keep it connected.");
+    EXPECT_TRUE(settings.findChild<QPushButton*>("CraniumShutdown")->isEnabled());
+    EXPECT_EQ("SHUT DOWN",shortcut.text());
+}
+TEST_F(Rx3ReferenceScaleTest, PerformanceShutdownExpiresAndDisarmsOnNavigation) {
+    int requests=0;QWidget host;
+    CraniumShutdownButton shortcut(&host,[]{return QString();},[&]{++requests;},{},40);
+    host.show();QTest::qWait(5);shortcut.click();EXPECT_EQ("CONFIRM",shortcut.text());
+    QTest::qWait(80);EXPECT_EQ("SHUT DOWN",shortcut.text());EXPECT_EQ(0,requests);
+    shortcut.click();host.hide();EXPECT_EQ("SHUT DOWN",shortcut.text());
+    host.show();shortcut.click();EXPECT_EQ("CONFIRM",shortcut.text());EXPECT_EQ(0,requests);
+}
+TEST_F(Rx3ReferenceScaleTest, PerformanceShutdownRechecksPlaybackAndRecordingBeforeConfirm) {
+    int requests=0;QString refusal,message;QWidget host;
+    CraniumShutdownButton shortcut(&host,[&]{return refusal;},[&]{++requests;},[&](QString error){message=error;});
+    for(const auto& reason:{QString("Stop playback before shutting down."),QString("Stop recording before shutting down.")}) {
+        refusal=reason;shortcut.click();EXPECT_EQ(reason,message);EXPECT_EQ("SHUT DOWN",shortcut.text());
+        refusal.clear();shortcut.click();EXPECT_EQ("CONFIRM",shortcut.text());
+        refusal=reason;shortcut.click();EXPECT_EQ(reason,message);EXPECT_EQ("SHUT DOWN",shortcut.text());EXPECT_EQ(0,requests);
+    }
+}
+TEST_F(Rx3ReferenceScaleTest, ConfirmedShutdownWaitsForAudioSetupAndRechecksPlayback) {
+    bool playing=true;int requests=0;std::function<void(QVariantList,QString)> refreshed;
+    CraniumSettings::Services services;services.playing=[&]{return playing;};
+    services.refreshAudio=[&](auto complete){refreshed=complete;};
+    services.shutdown=[&](auto,auto complete){++requests;complete("Test: no real power command");};
+    QWidget host;CraniumSettings settings(services,&host);
+    settings.startConfirmedShutdown();EXPECT_EQ(0,requests);
+    playing=false;settings.openPage(1);settings.findChild<QPushButton*>("CraniumAudioRefresh")->click();ASSERT_TRUE(refreshed);
+    settings.startConfirmedShutdown();EXPECT_EQ(0,requests);
+    EXPECT_TRUE(settings.findChild<QLabel*>("CraniumSettingsNotice")->text().contains("Wait for audio setup"));
+    refreshed({},QString());settings.startConfirmedShutdown();EXPECT_EQ(1,requests);
+}
 TEST_F(Rx3ReferenceScaleTest, CraniumShutdownRequiresStoppedPlaybackAndTwoExplicitTaps) {
     bool playing=true;int requests=0;CraniumSettings::Services services;
     services.playing=[&]{return playing;};services.shutdown=[&](auto progress,auto complete){progress("Safely unmounting USBs…");++requests;complete(QString("Test: no real power action"));};

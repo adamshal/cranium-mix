@@ -141,21 +141,7 @@ class CraniumSettings final : public QWidget {
             if(isPlaying()){notice("Stop playback before shutting down.");return;}
             if(!m_services.shutdown){notice("Shutdown is unavailable on this installation.");return;}
             if(!*armed){*armed=true;shutdown->setText("TAP AGAIN TO SHUT DOWN");notice("Confirm shutdown within 5 seconds.");confirm->start();return;}
-            *armed=false;confirm->stop();shutdown->setEnabled(false);m_shutdownBusy=true;
-            for(auto* tab:m_tabs)tab->setEnabled(false);
-            findChild<QPushButton*>("CraniumSettingsBack")->setEnabled(false);
-            m_progress->show();notice("Preparing USBs for shutdown… keep power connected.");
-            QPointer<CraniumSettings> guard(this);QPointer<QPushButton> control(shutdown);
-            m_services.shutdown([guard](QString status){if(guard)guard->notice(status);},
-                [guard,control](QString error){if(!guard)return;
-                    guard->notice(error.isEmpty()?"USBs safely unmounted. Wait for shutdown to finish and activity to stop before disconnecting power.":error);
-                    if(!error.isEmpty()) {
-                        guard->m_shutdownBusy=false;guard->m_progress->hide();
-                        for(auto* tab:guard->m_tabs)tab->setEnabled(true);
-                        guard->findChild<QPushButton*>("CraniumSettingsBack")->setEnabled(true);
-                        if(control){control->setText("SHUT DOWN");control->setEnabled(true);}
-                    }
-                });
+            *armed=false;confirm->stop();startConfirmedShutdown();
         });
         auto* developer=button("DEVELOPER TOOLS  ›","CraniumDeveloperTools",this);system->addWidget(developer);
         m_developerText=label(system,"Desktop mode is temporary and resets on the next boot.",true);
@@ -176,6 +162,30 @@ class CraniumSettings final : public QWidget {
     }
     void openPage(int index){if(m_shutdownBusy)return;m_holdTimer->stop();m_connectionTimer->stop();m_pages->setCurrentIndex(qBound(0,index,2));for(int i=0;i<m_tabs.size();++i)m_tabs[i]->setChecked(i==index);if(!m_audioBusy)notice({});refreshController();if(index==1&&!m_audioBusy)refreshAudio(false);updateDeveloper();updateTransport();}
     void notice(QString text){m_notice->setText(std::move(text));}
+    // Both entry points already collected two taps. Recheck playback/setup here,
+    // then use exactly the same asynchronous USB and power-off service.
+    void startConfirmedShutdown() {
+        if(m_shutdownBusy)return;
+        if(isPlaying()){notice("Stop playback before shutting down.");return;}
+        if(m_audioBusy){notice("Wait for audio setup to finish before shutting down.");return;}
+        if(!m_services.shutdown){notice("Shutdown is unavailable on this installation.");return;}
+        auto* shutdown=findChild<QPushButton*>("CraniumShutdown");
+        shutdown->setEnabled(false);m_shutdownBusy=true;
+        for(auto* tab:m_tabs)tab->setEnabled(false);
+        findChild<QPushButton*>("CraniumSettingsBack")->setEnabled(false);
+        m_progress->show();notice("Preparing USBs for shutdown… keep power connected.");
+        QPointer<CraniumSettings> guard(this);QPointer<QPushButton> control(shutdown);
+        m_services.shutdown([guard](QString status){if(guard)guard->notice(status);},
+            [guard,control](QString error){if(!guard)return;
+                guard->notice(error.isEmpty()?"USBs safely unmounted. Wait for shutdown to finish and activity to stop before disconnecting power.":error);
+                if(!error.isEmpty()) {
+                    guard->m_shutdownBusy=false;guard->m_progress->hide();
+                    for(auto* tab:guard->m_tabs)tab->setEnabled(true);
+                    guard->findChild<QPushButton*>("CraniumSettingsBack")->setEnabled(true);
+                    if(control){control->setText("SHUT DOWN");control->setEnabled(true);}
+                }
+            });
+    }
   private:
     QPushButton* button(QString text,QString name,QWidget* parent){auto* value=new QPushButton(text,parent);value->setObjectName(name);return value;}
     QVBoxLayout* page(){auto* scroll=new QScrollArea(this);scroll->setWidgetResizable(true);scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);auto* content=new QWidget;auto* layout=new QVBoxLayout(content);layout->setContentsMargins(0,8,8,0);layout->setSpacing(12);scroll->setWidget(content);m_pages->addWidget(scroll);return layout;}

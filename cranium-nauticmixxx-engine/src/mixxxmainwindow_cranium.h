@@ -1,5 +1,6 @@
 #pragma once
 #include "widget/craniumusbsafety.h"
+#include "widget/craniumshutdownbutton.h"
 #include <QDir>
 #include <QFile>
 #include <QProcess>
@@ -230,6 +231,21 @@ void MixxxMainWindow::updateCraniumFullscreen() {
 }
 
 void MixxxMainWindow::initializeCraniumAppliance() {
+    connect(this,&MixxxMainWindow::skinLoaded,this,[this] {
+        if(!m_pCentralWidget)return;
+        auto* slot=m_pCentralWidget->findChild<QWidget*>("CraniumShutdownSlot");
+        if(!slot || !slot->layout() || slot->findChild<QPushButton*>("CraniumShutdownShortcut"))return;
+        auto* shutdown=new CraniumShutdownButton(slot,[]()->QString {
+            if(craniumPlaying())return "Stop playback before shutting down.";
+            if(ControlObject::get(ConfigKey("[Recording]","status"))>0)return "Stop recording before shutting down.";
+            return {};
+        },[this] {
+            showCraniumSettings(2);m_craniumSettings->startConfirmedShutdown();
+        },[this](QString error) {
+            showCraniumSettings(2);m_craniumSettings->notice(error);
+        });
+        slot->layout()->addWidget(shutdown);shutdown->show();
+    });
     if(!qEnvironmentVariableIsSet("CRANIUM_APPLIANCE"))return;
     for(const auto* scheme:{"http","https","file","mailto"})QDesktopServices::setUrlHandler(scheme,this,"slotCraniumExternalUrl");
     auto* timer=new QTimer(this);timer->setInterval(500);
