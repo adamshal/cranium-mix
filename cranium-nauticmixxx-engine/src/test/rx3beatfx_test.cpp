@@ -851,7 +851,7 @@ TEST_F(Rx3BeatFxTest, CraniumStartsWithPreparedReverbFilterAndBothDeckToggles) {
         EXPECT_EQ(1,ControlObject::get(ConfigKey(group,"quantize")));
         EXPECT_EQ(1,ControlObject::get(ConfigKey(group,"rx3_quantize_beats")));
         const auto quick=effects->getQuickEffectChain(group);
-        ASSERT_TRUE(quick);EXPECT_EQ("org.mixxx.effects.filter",quick->getEffectSlot(0)->id());
+        ASSERT_TRUE(quick);EXPECT_EQ(CraniumColorFilterEffect::getId(),quick->getEffectSlot(0)->id());
         EXPECT_DOUBLE_EQ(.5,quick->getSuperParameter());
         EXPECT_EQ(1,ControlObject::get(ConfigKey(quick->group(),"enabled")));
         EXPECT_EQ(1,ControlObject::get(ConfigKey(quick->getEffectSlot(0)->getGroup(),"enabled")));
@@ -930,12 +930,12 @@ TEST_F(Rx3BeatFxTest, CraniumColorKnobFeedsRealLowAndHighPassProcessors) {
     const auto tone=[](double hz){return [hz](int frame){return CSAMPLE(.25*std::sin(2*M_PI*hz*frame/48000));};};
     GroupFeatureState features;
     quick->setSuperParameter(.25,true);
-    const auto lowPass=rms(renderFx<FilterEffect,FilterGroupState>(filter,48000,8192,features,tone(100)));
-    const auto blockedHigh=rms(renderFx<FilterEffect,FilterGroupState>(filter,48000,8192,features,tone(5000)));
+    const auto lowPass=rms(renderFx<CraniumColorFilterEffect,FilterGroupState>(filter,48000,8192,features,tone(100)));
+    const auto blockedHigh=rms(renderFx<CraniumColorFilterEffect,FilterGroupState>(filter,48000,8192,features,tone(5000)));
     EXPECT_GT(lowPass,blockedHigh*3);
     quick->setSuperParameter(.75,true);
-    const auto highPass=rms(renderFx<FilterEffect,FilterGroupState>(filter,48000,8192,features,tone(5000)));
-    const auto blockedLow=rms(renderFx<FilterEffect,FilterGroupState>(filter,48000,8192,features,tone(100)));
+    const auto highPass=rms(renderFx<CraniumColorFilterEffect,FilterGroupState>(filter,48000,8192,features,tone(5000)));
+    const auto blockedLow=rms(renderFx<CraniumColorFilterEffect,FilterGroupState>(filter,48000,8192,features,tone(100)));
     EXPECT_GT(highPass,blockedLow*3);
     quick->setSuperParameter(.5,true);
     EXPECT_NEAR(22050,rx3FxParameter(filter,"lpf")->getValue(),1);
@@ -975,4 +975,95 @@ TEST_F(Rx3BeatFxTest, CraniumPeakMeterReportsTrueAmplitudeInsteadOfEarlySaturate
     std::fill(signal.begin(),signal.end(),1.1f);meter.process(signal.data(),signal.size());
     EXPECT_NEAR(1.1,ControlObject::get(ConfigKey("[TestCraniumMeter]","cranium_peak")),1e-6);
     EXPECT_EQ(1,ControlObject::get(ConfigKey("[TestCraniumMeter]","peak_indicator")));
+}
+
+TEST_F(Rx3BeatFxTest, ColorFilterEndpointsKeepBassAndTrebleWithGradualTwelveDbRolloff) {
+    auto controls=craniumDecks();ASSERT_TRUE(initializeCraniumPerformance(config(),effects.get()));
+    const auto quick=effects->getQuickEffectChain("[Channel1]");
+    const auto filter=quick->getEffectSlot(0);
+    const auto gain=[&](int rate,double hz) {
+        const auto tone=[=](int frame){return CSAMPLE(.25*std::sin(2*M_PI*hz*frame/rate));};
+        const auto output=renderFx<CraniumColorFilterEffect,FilterGroupState>(filter,rate,rate,{},tone);
+        double inputEnergy=0,outputEnergy=0;
+        for(size_t i=rate/5;i<output.size()/2;++i) {
+            const double input=tone(int(i));
+            inputEnergy+=input*input;outputEnergy+=double(output[2*i])*output[2*i];
+        }
+        return std::sqrt(outputEnergy/inputEnergy);
+    };
+    for(int rate:{44100,48000,96000}) {
+        quick->setSuperParameter(0,true);
+        EXPECT_DOUBLE_EQ(80,rx3FxParameter(filter,"lpf")->getValue());
+        EXPECT_DOUBLE_EQ(13,rx3FxParameter(filter,"hpf")->getValue());
+        EXPECT_GT(gain(rate,40),.90);
+        EXPECT_NEAR(std::sqrt(.5),gain(rate,80),.025);
+        EXPECT_GT(gain(rate,160),.15); // Gradual rolloff, not brickwall removal.
+        EXPECT_LT(gain(rate,160),.30);
+        EXPECT_LT(gain(rate,1000),.02);
+        quick->setSuperParameter(1,true);
+        EXPECT_DOUBLE_EQ(8000,rx3FxParameter(filter,"hpf")->getValue());
+        EXPECT_DOUBLE_EQ(22050,rx3FxParameter(filter,"lpf")->getValue());
+        EXPECT_GT(gain(rate,12000),.85);
+        EXPECT_NEAR(std::sqrt(.5),gain(rate,8000),.025);
+        EXPECT_GT(gain(rate,4000),.05);
+        EXPECT_LT(gain(rate,4000),.30);
+        EXPECT_LT(gain(rate,200),.005);
+        quick->setSuperParameter(.5,true);
+        for(double hz:{40,1000,12000})EXPECT_NEAR(1,gain(rate,hz),1e-6);
+    }
+}
+
+TEST_F(Rx3BeatFxTest, ColorFilterWholeKnobSweepIsMonotonicAndPreservesOtherDeckAndBeatFilter) {
+    auto controls=craniumDecks();ASSERT_TRUE(initializeCraniumPerformance(config(),effects.get()));
+    const auto first=effects->getQuickEffectChain("[Channel1]");
+    const auto second=effects->getQuickEffectChain("[Channel2]");
+    const auto filter=first->getEffectSlot(0);
+    double previousLow=80,previousHigh=13;
+    for(int i=0;i<=1024;++i) {
+        first->setSuperParameter(i/1024.0,true);
+        const double low=rx3FxParameter(filter,"lpf")->getValue();
+        const double high=rx3FxParameter(filter,"hpf")->getValue();
+        EXPECT_GE(low,previousLow);EXPECT_GE(high,previousHigh);
+        EXPECT_GE(low,80);EXPECT_LE(high,8000);
+        if(i<=512){EXPECT_EQ(13,high);}else{EXPECT_EQ(22050,low);}
+        EXPECT_DOUBLE_EQ(.5,second->getSuperParameter());
+        previousLow=low;previousHigh=high;
+    }
+    const auto original=effects->getBackendManager()->getManifestFromUniqueId(FilterEffect::getId());
+    load(FilterEffect::getId());
+    slot->setMetaParameter(0,true);
+    EXPECT_DOUBLE_EQ(13,rx3FxParameter(slot,"lpf")->getValue());
+    slot->setMetaParameter(1,true);
+    EXPECT_DOUBLE_EQ(22050,rx3FxParameter(slot,"hpf")->getValue());
+    EXPECT_TRUE(original); // Generic/Beat FX filter still has its full range.
+}
+
+TEST_F(Rx3BeatFxTest, RealColorEffectChainHasNoDryLeakAtEndsAndCenterIsUnchanged) {
+    auto controls=craniumDecks();ASSERT_TRUE(initializeCraniumPerformance(config(),effects.get()));
+    const auto quick=effects->getQuickEffectChain("[Channel1]");
+    const auto input=factory->getOrCreateHandle("[Channel1]");
+    const auto output=factory->getOrCreateHandle("[MasterOutput]");
+    auto* engine=effects->getEngineEffectsManager();
+    const auto source=[](int frame){return CSAMPLE(.15*std::sin(2*M_PI*40*frame/48000)+.15*std::sin(2*M_PI*12000*frame/48000));};
+    for(double position:{0.0,0.5,1.0}) {
+        quick->setSuperParameter(position,true);
+        mixxx::SampleBuffer buffer(512);double error=0,lowSin=0,lowCos=0,highSin=0,highCos=0;int count=0;
+        for(int offset=0;offset<48000;offset+=256) {
+            for(int i=0;i<256;++i)buffer[2*i]=buffer[2*i+1]=source(offset+i);
+            engine->onCallbackStart();
+            engine->processPostFaderInPlace(input,output,buffer.data(),512,mixxx::audio::SampleRate(48000),{});
+            if(offset<12000)continue;
+            for(int i=0;i<256;++i) {
+                const int frame=offset+i;const double value=buffer[2*i];
+                const double delta=value-source(frame);error+=delta*delta;
+                lowSin+=value*std::sin(2*M_PI*40*frame/48000);lowCos+=value*std::cos(2*M_PI*40*frame/48000);
+                highSin+=value*std::sin(2*M_PI*12000*frame/48000);highCos+=value*std::cos(2*M_PI*12000*frame/48000);
+                EXPECT_FLOAT_EQ(buffer[2*i],buffer[2*i+1]);++count;
+            }
+        }
+        const double low=2*std::hypot(lowSin,lowCos)/count,high=2*std::hypot(highSin,highCos)/count;
+        if(position==0){EXPECT_GT(low,.13);EXPECT_LT(high,.001);}
+        if(position==1){EXPECT_GT(high,.12);EXPECT_LT(low,.001);}
+        if(position==.5){EXPECT_LT(std::sqrt(error/count),1e-6);}
+    }
 }

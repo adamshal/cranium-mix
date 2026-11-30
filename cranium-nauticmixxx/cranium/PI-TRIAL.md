@@ -81,6 +81,14 @@ it unless the package staging/install workflow is run.
 
 ## DDJ-FLX4 and audio setup
 
+The default CFX/filter knobs now stop at 80 Hz low-pass (full left) and 8 kHz
+high-pass (full right), retaining useful sub-bass/treble rather than sweeping
+to the edges of hearing. Center remains unchanged. This is the same gradual
+12 dB/octave biquad DSP with a tuned range; the separate Beat FX filter keeps
+its full range. The RX3 FILTER preset is refreshed with a backup. Audibility
+at either extreme still depends on the track and speakers. See
+`docs/COLOR-FILTER.md` in the source for the research and validation.
+
 MASTER LEVEL now controls the selected master output from silence at minimum
 to unity gain (0 dB) at maximum, with smooth changes. The Pi jack and external
 DACs use software volume; FLX4 RCA channels 1–2 retain their hardware volume

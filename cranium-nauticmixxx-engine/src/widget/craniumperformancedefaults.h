@@ -15,7 +15,7 @@ inline bool initializeCraniumPerformance(UserSettingsPointer config, EffectsMana
     if (!effects) return false;
     const auto backend = effects->getBackendManager();
     const auto reverb = backend->getManifestFromUniqueId("org.mixxx.effects.reverb");
-    const auto filter = backend->getManifestFromUniqueId("org.mixxx.effects.filter");
+    const auto filter = backend->getManifestFromUniqueId("org.cranium.effects.colorfilter");
     const auto unit = effects->getEffectChain("[EffectRack1_EffectUnit1]");
     if (!reverb || !filter || !unit || !unit->getEffectSlot(0)) return false;
     for (int deck = 1; deck <= 2; ++deck) {

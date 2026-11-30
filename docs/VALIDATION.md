@@ -1,5 +1,12 @@
 # Validation and current limits
 
+Latest local CFX tuning: see [COLOR-FILTER.md](COLOR-FILTER.md). The ARM64 release
+selection passes 332 tests, with 17 optional skips, zero failures/errors and
+three disabled tests. Audio rendering verifies the new audible endpoints,
+center bypass, gradual rolloff and isolation from the ordinary Beat FX filter.
+Host checks pass 56 helper tests plus two collector tests and existing contracts.
+Hardware listening follows deployment; these results are software checks.
+
 Latest local Master Level update: see [MASTER-LEVEL.md](MASTER-LEVEL.md).
 The ARM64 release selection passes 329 tests, with 17 optional fixture skips,
 zero failures/errors and three disabled tests. Host checks (55 helper tests,

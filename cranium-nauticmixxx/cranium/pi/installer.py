@@ -165,6 +165,21 @@ def update_flx4_preset_profile(app, home, backup):
     return True
 
 
+def update_color_filter_profile(app, home, backup):
+    """Refresh only the supplied RX3 FILTER preset, preserving other effects."""
+    name = 'RX3 FILTER.xml'
+    source = app / 'share/mixxx/effects/chains' / name
+    target = home / '.cranium-nauticmixxx/effects/chains' / name
+    updated = source.read_bytes()
+    if target.exists() and target.read_bytes() == updated:
+        return False
+    if target.exists():
+        backup.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(target, backup / (name + '.before-cfx-tuning'))
+    atomic_write(target, updated)
+    return True
+
+
 def install(package):
     if os.geteuid() != 0 or platform.machine() != 'aarch64':
         raise RuntimeError('Run on the expected 64-bit Pi as root.')
@@ -230,6 +245,7 @@ def install(package):
     profile_report['flx4_encoder_updated'] = update_flx4_encoder_profile(target, home, backup)
     profile_report['flx4_fx_updated'] = update_flx4_fx_profile(target, home, backup)
     profile_report['flx4_preset_updated'] = update_flx4_preset_profile(target, home, backup)
+    profile_report['color_filter_updated'] = update_color_filter_profile(target, home, backup)
     profile_report['small_overviews_unlocked'] = enable_waveform_touch_profile(home, backup)
     fonts = home / '.local/share/fonts/cranium-nauticmixxx'
     if not fonts.exists():
