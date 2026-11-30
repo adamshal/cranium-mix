@@ -21,8 +21,12 @@ class PortMidiEnumerator : public MidiEnumerator {
     QList<Controller*> m_devices;
     QStringList m_topology;
     QStringList m_pendingTopology;
+    bool m_hasScanned=false;
 };
 
 // For testing.
 bool shouldLinkInputToOutput(const QString& input_name,
         const QString& output_name);
+
+// Hardware port definitions only; excludes subscribers and our own clients.
+QStringList portMidiKernelTopology(const QString& clients);

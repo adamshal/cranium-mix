@@ -33,6 +33,8 @@ The exact original commits and build fingerprints are in
 - Proportional two-finger waveform zoom in any orientation. Dragging the central
   playing waveform is blocked; lower overview waveforms remain adjustable.
 - FLX4 performance-mode encoder zoom, with browser click/navigation preserved.
+- FLX4 startup readiness checks and automatic retries after a failed MIDI open,
+  alongside USB hot-plug detection. See [controller startup](docs/FLX4-STARTUP.md).
 - Matching 6% / 10% / WIDE tempo choices on the FLX4 and touchscreen; exact
   stopped, center and double-speed fader endpoints in WIDE.
 - Beat FX routing: 1 -> deck 1, 2 -> deck 2, 1&2 -> MASTER.

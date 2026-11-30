@@ -1,11 +1,13 @@
 #include "controllers/controllermanager.h"
 
 #include <QSet>
+#include <algorithm>
 #include <QThread>
 #include <QDomDocument>
 #include <QFile>
 
 #include "controllers/controller.h"
+#include "control/controlobject.h"
 #include "controllers/controllerlearningeventfilter.h"
 #include "controllers/controllermappinginfo.h"
 #include "controllers/controllermappinginfoenumerator.h"
@@ -154,6 +156,9 @@ ControllerManager::ControllerManager(UserSettingsPointer pConfig)
 
     m_pollTimer.setInterval(kPollInterval.toIntegerMillis());
     connect(&m_pollTimer, &QTimer::timeout, this, &ControllerManager::slotPollDevices);
+    m_craniumRetryClock.start();
+    m_craniumInterfaceReady=std::make_unique<ControlObject>(ConfigKey("[Cranium]","interface_ready"),
+            false,false,false,qEnvironmentVariableIntValue("CRANIUM_APPLIANCE")==1?0:1);
     m_discoveryTimer.setInterval(1000);
     connect(this, &ControllerManager::requestCraniumRefresh, this, &ControllerManager::slotDiscoverFirstController);
     connect(this, &ControllerManager::requestCraniumControllerEnabled, this, &ControllerManager::slotSetCraniumControllerEnabled);
@@ -224,6 +229,7 @@ void ControllerManager::slotInitialize() {
 void ControllerManager::slotShutdown() {
     stopPolling();
     m_discoveryTimer.stop();
+    m_craniumRetries.clear();
 
     // Clear m_enumerators before deleting the enumerators to prevent other code
     // paths from accessing them.
@@ -253,6 +259,7 @@ void ControllerManager::slotDiscoverFirstController() {
         // PortMidi keeps detached objects alive for queued UI calls and reuses
         // them on reconnect, avoiding dangling preferences/learning pointers.
         const auto devices = midi->queryDevices();
+        m_craniumRetries.clear();
         bool hadMidiDevices = false;
         {
             const auto locker = lockMutex(&m_mutex);
@@ -272,7 +279,28 @@ void ControllerManager::slotDiscoverFirstController() {
 #else
     if (getControllers().isEmpty()) slotSetUpDevices();
 #endif
+    retryPendingCraniumControllers(m_craniumRetryClock.elapsed());
     updateCraniumStatus();
+}
+
+void ControllerManager::retryPendingCraniumControllers(qint64 nowMs) {
+    if(CmdlineArgs::Instance().getSafeMode() || !m_craniumInterfaceReady->toBool())return;
+    const auto paths=getMappingPaths(m_pConfig);
+    for(auto* controller:getControllers()) {
+        if(!controller->isInputDevice() || !controller->getName().contains("DDJ-FLX4",Qt::CaseInsensitive))continue;
+        if(controller->isOpen()){m_craniumRetries.remove(controller);continue;}
+        if(m_craniumDisabledControllers.contains(controller->getName()))continue;
+        auto& retry=m_craniumRetries[controller];
+        if(nowMs<retry.second)continue;
+        setUpController(controller,paths);
+        if(controller->isOpen())m_craniumRetries.remove(controller);
+        else {
+            retry.first=std::min(retry.first+1,6);
+            const qint64 delay=std::min(30000,1000*(1<<(retry.first-1)));
+            retry.second=nowMs+delay;
+        }
+    }
+    pollIfAnyControllersOpen();
 }
 
 QVariantList ControllerManager::craniumControllerStatus() const {
@@ -299,6 +327,9 @@ void ControllerManager::updateCraniumStatus() {
 void ControllerManager::slotSetCraniumControllerEnabled(QString name, bool enabled) {
     for (auto* controller : getControllers()) {
         if (controller->getName() != name) continue;
+        if(enabled)m_craniumDisabledControllers.remove(name);
+        else m_craniumDisabledControllers.insert(name);
+        m_craniumRetries.remove(controller);
         if (enabled) setUpController(controller, getMappingPaths(m_pConfig));
         else closeController(controller);
         pollIfAnyControllersOpen();
@@ -379,9 +410,10 @@ void ControllerManager::slotSetUpDevices() {
 void ControllerManager::setUpController(Controller* pController, const QStringList& mappingPaths) {
     QString name = pController->getName();
 
-    if (pController->isOpen()) {
-        pController->close();
-    }
+    // Discovery retries must not restart a working mapping or defeat an
+    // intentional disable. In appliance mode wait for the skin's controls.
+    if(pController->isOpen() || m_craniumDisabledControllers.contains(name))return;
+    if(name.contains("DDJ-FLX4",Qt::CaseInsensitive) && !m_craniumInterfaceReady->toBool())return;
 
     // The filename for this device name.
     QString deviceName = sanitizeDeviceName(name);
@@ -591,6 +623,9 @@ void ControllerManager::slotApplyMapping(Controller* pController,
         return;
     }
 
+    if(bEnabled&&pMapping)m_craniumDisabledControllers.remove(pController->getName());
+    else m_craniumDisabledControllers.insert(pController->getName());
+    m_craniumRetries.remove(pController);
     closeController(pController);
     ConfigKey key(kSettingsGroup, sanitizeDeviceName(pController->getName()));
     if (!pMapping) {

@@ -134,3 +134,14 @@ TEST_F(PortMidiEnumeratorTest, InputOutputPortsLinked) {
         "nanoKONTROL 2 3 SLIDER/KNOB"));
 
 }
+
+TEST_F(PortMidiEnumeratorTest, HardwareSequencerPortsDetectLateReadinessWithoutRescanningOwnConnections) {
+    const QString hardware="Client 20 : \"DDJ-FLX4\" [Kernel]\n  Port 0 : \"DDJ-FLX4 MIDI 1\" (RWeX)\n";
+    const QString own="Client 128 : \"PortMidi\" [User]\n Port 0 : \"Mixxx input\" (RWeX)\n";
+    const QString subscriber="    Connecting To: 128:0\n    Connected From: 129:0\n";
+    const QString ignored="Client 0 : \"System\" [Kernel]\n Port 0 : \"Timer\" (Rwe-)\nClient 14 : \"Midi Through\" [Kernel]\n Port 0 : \"Midi Through Port-0\" (RWe-)\n";
+    EXPECT_TRUE(portMidiKernelTopology(ignored+own).isEmpty());
+    EXPECT_EQ(portMidiKernelTopology(hardware),portMidiKernelTopology(ignored+hardware+subscriber+own));
+    EXPECT_NE(portMidiKernelTopology(hardware),portMidiKernelTopology(hardware+" Port 1 : \"DDJ-FLX4 MIDI 2\" (RWeX)\n"));
+    EXPECT_NE(portMidiKernelTopology(hardware),portMidiKernelTopology(ignored));
+}

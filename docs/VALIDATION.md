@@ -186,3 +186,28 @@ next Pi boot. No unknown device gain is automatically raised. Physical jack
 listening, actual hardware gain and speaker level are still unverified.
 The new prepared package supersedes the uninstalled fixed-pad candidate;
 GitHub and the SD card remain untouched.
+
+## FLX4 startup recovery, November 29, 2026
+
+The ARM64 Bookworm Release build passes the expanded native selection: 309
+executed, 292 passed, 17 optional external-fixture checks skipped, zero failures.
+Three pre-existing disabled tests remain disabled. This includes four new
+production-manager startup/retry tests, the ALSA hardware-port topology test and
+the existing PortMidi transport tests, alongside all prior selected audio,
+RX3 and Rekordbox checks. Root host checks pass: 34 Python tests, 18 JavaScript
+suites and the preset/package/XML contracts (40 XML files).
+
+The production manager tests use a fake transport on the actual manager thread,
+with real mapping-file loading. They verify that preconnected controllers wait
+for native UI readiness, recover from two failed opens without re-enumeration,
+start polling, and leave working mappings alone. Late attachment, intentional
+disable/enable and bounded retries under persistent failure are also covered.
+The hardware-topology parser detects late ALSA ports but ignores subscription
+changes and application-owned clients. These are software integration tests;
+the physical Pi boot order, cable and FLX4 handshake still need verification.
+
+The real app also passes 358 GUI assertions in an isolated 800 x 480 headless
+Wayland session with appliance mode enabled, including fullscreen, default
+Q/MT/REVERB controls, WIDE selection, USB eject and system navigation. No actual
+USB eject or shutdown is executed. The rebuilt offline package is prepared
+for the next SD transfer; neither the SD card nor GitHub is changed here.

@@ -482,3 +482,98 @@ TEST_F(PortMidiControllerTest, OutputOpenFailureClosesInputBeforeRetryOrRefresh)
     openDevice();
     EXPECT_FALSE(m_pController->isOpen());
 }
+
+#include "controllers/controllermanager.h"
+#include "controllers/defs_controllers.h"
+#include "control/controlobject.h"
+#include <QFile>
+#include <QThread>
+#include <functional>
+
+// Fake transport only: discovery, real mapping loading, manager thread,
+// readiness and retry/poll scheduling all use the production manager.
+class StartupFlx4Controller final : public MidiController {
+  public:
+    StartupFlx4Controller():MidiController("Pioneer DJ DDJ-FLX4 MIDI 1"){setInputDevice(true);setOutputDevice(true);}
+    ~StartupFlx4Controller() override {if(isOpen())close();}
+    int failures=0,opens=0,closes=0,polls=0;
+    int open() override {++opens;if(opens<=failures)return -2;setOpen(true);return 0;}
+    int close() override {if(isOpen())++closes;setOpen(false);return 0;}
+    bool poll() override {++polls;return false;}
+    bool isPolling() const override{return true;}
+    void sendBytes(const QByteArray&)override{}
+    void sendShortMsg(unsigned char,unsigned char,unsigned char)override{}
+    void startEngine()override{}void stopEngine()override{}
+};
+class StartupFlx4Enumerator final : public ControllerEnumerator {
+  public:
+    explicit StartupFlx4Enumerator(StartupFlx4Controller* device):controller(device){}
+    ~StartupFlx4Enumerator()override{delete controller;}
+    StartupFlx4Controller* controller;bool attached=true;int queries=0;
+    QList<Controller*> queryDevices()override{++queries;return attached?QList<Controller*>{controller}:QList<Controller*>{};}
+};
+class ControllerManagerCraniumTestAccess {
+  public:
+    static void inject(ControllerManager& manager,ControllerEnumerator* enumerator) {
+        manager.m_discoveryTimer.stop();manager.stopPolling();manager.m_controllers.clear();
+        qDeleteAll(manager.m_enumerators);manager.m_enumerators={enumerator};manager.m_craniumRetries.clear();
+    }
+    static void ready(ControllerManager& manager,bool value){manager.m_craniumInterfaceReady->set(value?1:0);}
+    static void scan(ControllerManager& manager){manager.slotSetUpDevices();}
+    static void retry(ControllerManager& manager,qint64 now){manager.retryPendingCraniumControllers(now);manager.updateCraniumStatus();}
+    static bool polling(ControllerManager& manager){return manager.m_pollTimer.isActive();}
+};
+class CraniumControllerStartupTest : public MixxxTest {
+  protected:
+    void SetUp()override {
+        const auto directory=userMappingsPath(config());ASSERT_TRUE(QDir().mkpath(directory));
+        QFile mapping(directory+"Pioneer-DDJ-FLX4-RX3.midi.xml");ASSERT_TRUE(mapping.open(QIODevice::WriteOnly));
+        mapping.write("<MixxxControllerPreset mixxxVersion=\"2.5\" schemaVersion=\"1\"><info><name>Cranium startup fixture</name></info><controller id=\"DDJ-FLX4\"><controls/><outputs/></controller></MixxxControllerPreset>");mapping.close();
+        manager=std::make_unique<ControllerManager>(config());device=new StartupFlx4Controller;enumerator=new StartupFlx4Enumerator(device);
+        device->moveToThread(manager->thread());enumerator->moveToThread(manager->thread());
+        onThread([&]{ControllerManagerCraniumTestAccess::inject(*manager,enumerator);});
+    }
+    void TearDown()override{manager.reset();}
+    void onThread(std::function<void()> work){ASSERT_TRUE(QMetaObject::invokeMethod(manager.get(),std::move(work),Qt::BlockingQueuedConnection));}
+    std::unique_ptr<ControllerManager>manager;StartupFlx4Controller*device=nullptr;StartupFlx4Enumerator*enumerator=nullptr;
+};
+TEST_F(CraniumControllerStartupTest, PreconnectedFlx4WaitsForNativeControlsThenRetriesWithoutReplugOrRescan) {
+    onThread([&]{
+        device->failures=2;ControllerManagerCraniumTestAccess::ready(*manager,false);
+        ControllerManagerCraniumTestAccess::scan(*manager);ControllerManagerCraniumTestAccess::retry(*manager,0);
+        EXPECT_EQ(0,device->opens);EXPECT_EQ(1,enumerator->queries);
+        ControllerManagerCraniumTestAccess::ready(*manager,true);ControllerManagerCraniumTestAccess::retry(*manager,100);
+        EXPECT_EQ(1,device->opens);EXPECT_FALSE(device->isOpen());
+        ControllerManagerCraniumTestAccess::retry(*manager,1099);EXPECT_EQ(1,device->opens);
+        ControllerManagerCraniumTestAccess::retry(*manager,1100);EXPECT_EQ(2,device->opens);
+        ControllerManagerCraniumTestAccess::retry(*manager,3100);EXPECT_EQ(3,device->opens);EXPECT_TRUE(device->isOpen());
+        EXPECT_EQ(1,enumerator->queries);EXPECT_TRUE(ControllerManagerCraniumTestAccess::polling(*manager));
+        ASSERT_TRUE(device->getMapping());EXPECT_EQ("Pioneer-DDJ-FLX4-RX3.midi.xml",QFileInfo(device->getMapping()->filePath()).fileName());
+        for(int i=0;i<20;++i)ControllerManagerCraniumTestAccess::retry(*manager,10000+i*1000);
+        ControllerManagerCraniumTestAccess::scan(*manager);EXPECT_EQ(3,device->opens);EXPECT_EQ(0,device->closes);
+    });
+}
+TEST_F(CraniumControllerStartupTest, FailedInitialOpenIsRetriedWithUnchangedDeviceList) {
+    onThread([&]{
+        ControllerManagerCraniumTestAccess::ready(*manager,true);device->failures=1;ControllerManagerCraniumTestAccess::scan(*manager);
+        EXPECT_EQ(1,device->opens);EXPECT_FALSE(device->isOpen());
+        ControllerManagerCraniumTestAccess::retry(*manager,1000);EXPECT_TRUE(device->isOpen());EXPECT_EQ(2,device->opens);EXPECT_EQ(1,enumerator->queries);
+    });
+}
+TEST_F(CraniumControllerStartupTest, LateConnectionAndIntentionalDisableRemainIndependentOfAudio) {
+    onThread([&]{
+        ControllerManagerCraniumTestAccess::ready(*manager,true);enumerator->attached=false;ControllerManagerCraniumTestAccess::scan(*manager);EXPECT_EQ(0,device->opens);
+        enumerator->attached=true;ControllerManagerCraniumTestAccess::scan(*manager);EXPECT_TRUE(device->isOpen());
+        manager->slotSetCraniumControllerEnabled(device->getName(),false);EXPECT_FALSE(device->isOpen());const auto attempts=device->opens;
+        ControllerManagerCraniumTestAccess::retry(*manager,100000);ControllerManagerCraniumTestAccess::scan(*manager);EXPECT_EQ(attempts,device->opens);
+        manager->slotSetCraniumControllerEnabled(device->getName(),true);EXPECT_TRUE(device->isOpen());EXPECT_EQ(attempts+1,device->opens);
+    });
+}
+TEST_F(CraniumControllerStartupTest, PersistentFailureUsesBoundedBackoffInsteadOfContinuousReopening) {
+    onThread([&]{
+        ControllerManagerCraniumTestAccess::ready(*manager,true);device->failures=100;
+        ControllerManagerCraniumTestAccess::scan(*manager);
+        for(int now=0;now<60000;now+=100)ControllerManagerCraniumTestAccess::retry(*manager,now);
+        EXPECT_LE(device->opens,7);EXPECT_FALSE(device->isOpen());EXPECT_FALSE(ControllerManagerCraniumTestAccess::polling(*manager));
+    });
+}

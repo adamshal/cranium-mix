@@ -14,6 +14,18 @@
 #include "moc_portmidienumerator.cpp"
 #include "util/cmdlineargs.h"
 
+QStringList portMidiKernelTopology(const QString& clients) {
+    QStringList result;bool hardware=false;
+    for(const auto& raw:clients.split('\n')) {
+        const auto line=raw.trimmed();
+        if(line.startsWith("Client ")) {
+            hardware=line.contains("[Kernel]") && !line.contains("\"System\"") && !line.contains("\"Midi Through\"");
+            if(hardware)result.append("alsa:"+line);
+        } else if(hardware && line.startsWith("Port "))result.append("alsa:"+line);
+    }
+    return result;
+}
+
 namespace {
 
 QStringList midiHardwareTopology() {
@@ -31,6 +43,11 @@ QStringList midiHardwareTopology() {
                               .arg(qlonglong(node.st_ctim.tv_nsec));
         }
     }
+    // Raw nodes can exist before the ALSA sequencer ports PortMidi opens.
+    // Subscribers change when we open our own ports; never treat those as
+    // hardware changes, or discovery would endlessly close working streams.
+    QFile clients(QStringLiteral("/proc/asound/seq/clients"));
+    if(clients.open(QIODevice::ReadOnly))result.append(portMidiKernelTopology(QString::fromUtf8(clients.readAll())));
 #endif
     return result;
 }
@@ -153,7 +170,7 @@ bool PortMidiEnumerator::needsRefresh() {
         m_pendingTopology = current;
         return false; // Wait one more discovery tick for USB enumeration to settle.
     }
-    return current != m_topology || m_devices.isEmpty();
+    return !m_hasScanned || current!=m_topology || (m_devices.isEmpty()&&!current.isEmpty());
 #else
     return false;
 #endif
@@ -218,6 +235,7 @@ bool shouldLinkInputToOutput(const QString& input_name,
   */
 QList<Controller*> PortMidiEnumerator::queryDevices() {
     qDebug() << "Scanning PortMIDI devices:";
+    m_hasScanned=true;
 
 #ifdef __LINUX__
     // Pm_CountDevices is a snapshot taken at Pm_Initialize, not a live scan.

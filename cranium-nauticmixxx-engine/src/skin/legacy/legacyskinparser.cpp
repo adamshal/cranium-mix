@@ -473,7 +473,13 @@ QWidget* LegacySkinParser::parseSkin(const QString& skinPath, QWidget* pParent) 
         new WRx3Info(m_pLibrary,widgets[0]);
         new WRx3Emergency(widgets[0]);
         rx3State->bindCanvas(widgets[0]);
-        if (cranium) initializeCraniumPerformance(m_pConfig, m_pEffectsManager);
+        if (cranium) {
+            initializeCraniumPerformance(m_pConfig,m_pEffectsManager);
+            // The controller mapping may connect to native skin controls in
+            // init(). Signal readiness only after all of those owners exist.
+            const ConfigKey ready("[Cranium]","interface_ready");
+            if(ControlObject::exists(ready))ControlObject::set(ready,1);
+        }
     }
     const QString reference = m_pContext->selectString(skinDocument, "ReferenceSize");
     const auto dimensions = reference.split(',');
