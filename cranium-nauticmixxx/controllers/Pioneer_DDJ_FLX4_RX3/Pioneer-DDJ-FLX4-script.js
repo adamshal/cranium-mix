@@ -298,12 +298,32 @@ PioneerDDJFLX4.waveformZoom = function(midichan, control, value, status, group) 
 // Channel level lights
 //
 
-// Real sample-peak dBFS instead of Mixxx's averaged logarithmic VU value.
-// Reserve the top MIDI level for actual internal overload, with visible room
-// above ordinary levels. Physical LED thresholds still need a controller check.
+// Channel operating-level reference, not a DAC clipping indicator. The floating
+// mixer can handle peaks above unity; the physical outputs have their own limiter.
+// Allow 6 dB above a full-scale source peak before warning red, without changing
+// ANY audio gain. The native cranium_peak/peak_indicator remain uncalibrated.
+PioneerDDJFLX4.deckMeterHeadroomDb = 6;
+PioneerDDJFLX4.deckMeterSteps = [
+    [-48, 0], [-36, 38], [-18, 65], [-12, 87], [-6, 101], [0, 119]
+]; // FLX4: green 38/65, orange 87/101, red 119 (manufacturer MIDI list).
 PioneerDDJFLX4.peakMeterUpdate = function(peak,group) {
-    const level=!Number.isFinite(peak)||peak<=0?0:peak>=1?127:
-        Math.round(100*Math.max(0,Math.min(1,(20*Math.log10(peak)+48)/48)));
+    let level = 0;
+    if (Number.isFinite(peak) && peak > 0) {
+        const db = 20 * Math.log10(peak) - PioneerDDJFLX4.deckMeterHeadroomDb;
+        if (peak >= Math.pow(10, PioneerDDJFLX4.deckMeterHeadroomDb / 20)) {
+            level = 127;
+        } else {
+            const steps = PioneerDDJFLX4.deckMeterSteps;
+            for (let i = 1; i < steps.length; ++i) {
+                if (db <= steps[i][0]) {
+                    const previous = steps[i - 1], next = steps[i];
+                    const fraction = Math.max(0, (db - previous[0]) / (next[0] - previous[0]));
+                    level = Math.min(118, Math.round(previous[1] + fraction * (next[1] - previous[1])));
+                    break;
+                }
+            }
+        }
+    }
     if(group==="[Channel1]")midi.sendShortMsg(0xB0,0x02,level);
     else if(group==="[Channel2]")midi.sendShortMsg(0xB1,0x02,level);
 };

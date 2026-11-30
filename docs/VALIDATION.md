@@ -1,5 +1,13 @@
 # Validation and current limits
 
+Latest local FLX4 deck-meter calibration: see [DECK-METER.md](DECK-METER.md).
+The ARM64 release selection passes 334 tests with 17 optional skips and three
+disabled tests. Host checks pass, including the complete LED ladder, +6 dB
+channel-warning reference and zero gain writes from the meter callback.
+Centered trim/EQ unity and unchanged audio level are checked natively. This
+changes the channel LED reference; physical output headroom and protection
+are unchanged. No touchscreen meter is added.
+
 Latest local CFX tuning: see [COLOR-FILTER.md](COLOR-FILTER.md). The ARM64 release
 selection passes 332 tests, with 17 optional skips, zero failures/errors and
 three disabled tests. Audio rendering verifies the new audible endpoints,

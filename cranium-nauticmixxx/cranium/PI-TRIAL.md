@@ -81,6 +81,13 @@ it unless the package staging/install workflow is run.
 
 ## DDJ-FLX4 and audio setup
 
+The FLX4 channel LEDs now use the complete green/orange/red ladder. Normal
+full-scale source peaks show upper orange, with red warning at +6 dB above
+that operating reference. This corrects the previous early warning without
+lowering playback volume or changing the output limiter. It does not increase
+the physical output ceiling. Raw peak diagnostics remain unchanged, and no
+touchscreen meters are added. See `docs/DECK-METER.md` in the source.
+
 The default CFX/filter knobs now stop at 80 Hz low-pass (full left) and 8 kHz
 high-pass (full right), retaining useful sub-bass/treble rather than sweeping
 to the edges of hearing. Center remains unchanged. This is the same gradual

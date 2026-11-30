@@ -970,9 +970,11 @@ TEST_F(Rx3BeatFxTest, CraniumPeakMeterReportsTrueAmplitudeInsteadOfEarlySaturate
     ControlObject protection(ConfigKey("[App]","cranium_audio_protection"),false,false,false,1);
     ControlObject sampleRate(ConfigKey("[App]","samplerate"),false,false,false,48000);
     EngineVuMeter meter("[TestCraniumMeter]");std::vector<float> signal(4096,.25f);meter.process(signal.data(),signal.size());
+    EXPECT_TRUE(std::all_of(signal.begin(),signal.end(),[](float value){return value==.25f;}));
     EXPECT_NEAR(.25,ControlObject::get(ConfigKey("[TestCraniumMeter]","cranium_peak")),1e-6);
     EXPECT_EQ(0,ControlObject::get(ConfigKey("[TestCraniumMeter]","peak_indicator")));
     std::fill(signal.begin(),signal.end(),1.1f);meter.process(signal.data(),signal.size());
+    EXPECT_TRUE(std::all_of(signal.begin(),signal.end(),[](float value){return value==1.1f;}));
     EXPECT_NEAR(1.1,ControlObject::get(ConfigKey("[TestCraniumMeter]","cranium_peak")),1e-6);
     EXPECT_EQ(1,ControlObject::get(ConfigKey("[TestCraniumMeter]","peak_indicator")));
 }
@@ -1066,4 +1068,42 @@ TEST_F(Rx3BeatFxTest, RealColorEffectChainHasNoDryLeakAtEndsAndCenterIsUnchanged
         if(position==1){EXPECT_GT(high,.12);EXPECT_LT(low,.001);}
         if(position==.5){EXPECT_LT(std::sqrt(error/count),1e-6);}
     }
+}
+
+TEST_F(Rx3BeatFxTest, NeutralTrimAndEqPreserveOutputLevelAndUnalteredPeakMeasurements) {
+    ControlObject protection(ConfigKey("[App]","cranium_audio_protection"),false,false,false,1);
+    ControlObject passthrough(ConfigKey("[Channel1]","passthrough"),false,false,false,0);
+    ControlObject sampleRate(ConfigKey("[App]","samplerate"),false,false,false,48000);
+    EnginePregain pregain("[Channel1]");pregain.setSpeedAndScratching(1,false);
+    ControlObject::set(ConfigKey("[Channel1]","pregain"),1);
+    ControlObject::set(ConfigKey("[ReplayGain]","ReplayGainEnabled"),0);
+    std::vector<float> warm(512,0);pregain.process(warm.data(),warm.size());
+    const auto source=[](int frame){return CSAMPLE(.18*std::sin(2*M_PI*60*frame/48000)+.12*std::sin(2*M_PI*1000*frame/48000)+.08*std::sin(2*M_PI*8000*frame/48000));};
+    constexpr int frames=48128;
+    std::vector<float> input(frames*2);for(int i=0;i<frames;++i)input[2*i]=input[2*i+1]=source(i);
+    const auto original=input;pregain.process(input.data(),input.size());
+    EXPECT_EQ(original,input);
+    ControlObject::set(ConfigKey(kMixerProfile,kLowEqFrequency),250);
+    ControlObject::set(ConfigKey(kMixerProfile,kHighEqFrequency),2500);
+    load("org.mixxx.effects.biquadfullkilleq");
+    for(const auto& id:{"low","mid","high"})rx3FxParameter(slot,id)->setValue(1);
+    const auto eq=renderFx<BiquadFullKillEQEffect,BiquadFullKillEQEffectGroupState>(slot,48000,frames,{},[&](int frame){return input[2*frame];});
+    ASSERT_EQ(input.size(),eq.size());
+    // The full-kill EQ has an all-pass crossover even at unity. Compare
+    // steady-state level, rather than requiring identical waveform phase.
+    double before=0,after=0;
+    for(int frame=12000;frame<48000;++frame) {
+        before+=double(input[2*frame])*input[2*frame];
+        after+=double(eq[2*frame])*eq[2*frame];
+    }
+    const double gainDb=10*std::log10(after/before);
+    qInfo()<<"Neutral trim/EQ gain (dB):"<<gainDb;
+    EXPECT_NEAR(0,gainDb,.05);
+    EngineVuMeter meter("[NeutralDeckMeter]");auto metered=eq;meter.process(metered.data(),metered.size());
+    EXPECT_EQ(eq,metered);
+    EXPECT_GT(ControlObject::get(ConfigKey("[NeutralDeckMeter]","cranium_peak")),.25);
+    auto output=eq;CraniumOutputLimiter limiter;limiter.process(output.data(),frames,48000);
+    EXPECT_EQ(1,limiter.minimumGain());const int delay=limiter.delayFrames();
+    for(int frame=delay;frame<frames;++frame)for(int channel=0;channel<2;++channel)
+        EXPECT_NEAR(eq[2*(frame-delay)+channel],output[2*frame+channel],1e-7);
 }
