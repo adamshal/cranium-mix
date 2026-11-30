@@ -12,6 +12,7 @@
 #include "mixer/playerinfo.h"
 #include "track/track.h"
 #include "util/fpclassify.h"
+#include "widget/rx3keybrowser.h"
 
 namespace rx3 {
 
@@ -133,6 +134,7 @@ class BrowserPlaybackState : public QObject {
             m_config->save();
         }
     }
+    KeyReference keyReference() const { return m_keyReference; }
     int playedTagCount() const { return m_tags.count(); }
     void resetPlayedTags() { refresh(); m_tags.reset(); }
     const QList<TrackPointer>& playedTracks() const {return m_playedTracks;}
@@ -141,8 +143,8 @@ class BrowserPlaybackState : public QObject {
     void watchDeck(const QString& group) {
         if (m_controls.contains(group)) return;
         auto& values = m_controls[group];
-        for (const auto& item : {"play", "cue_preview", "volume"}) {
-            auto* control = new ControlProxy(group, item, this);
+        for (const auto& item : {"play", "cue_preview", "volume", "sync_leader"}) {
+            auto* control = new ControlProxy(group, item, this, ControlFlag::NoAssertIfMissing);
             values.insert(item, control->get());
             // Remember event values: a brief play/pause between polling ticks
             // still counts. ControlProxy queues audio-thread changes to this UI
@@ -169,6 +171,19 @@ class BrowserPlaybackState : public QObject {
             samples.append({it.key(), key, playing});
             tags.append({it.key(), key, playing, controls.value("volume")});
         }
+        std::array<KeyReferenceDeck, 2> referenceDecks;
+        for (int index = 0; index < 2; ++index) {
+            const auto group = QString("[Channel%1]").arg(index+1);
+            const auto track = loaded.value(group);
+            const auto values = m_controls.value(group);
+            const auto master = ConfigKey("[RX3Display]", QString("master%1").arg(index+1));
+            referenceDecks[index] = {track && track->isSourceAvailableForPlayback(),
+                    values.value("play") > 0 && values.value("cue_preview") == 0,
+                    values.value("sync_leader") > 0,
+                    ControlObject::exists(master) && ControlObject::get(master) > 0,
+                    track ? track->getKey() : kUnknownKey};
+        }
+        m_keyReference = selectKeyReference(referenceDecks, m_keyReference.deck);
         m_ledger.advance(samples, m_elapsed.restart() / 1000.0);
         m_tags.observe(tags);
         for(auto it=loaded.cbegin();it!=loaded.cend();++it) {
@@ -183,6 +198,7 @@ class BrowserPlaybackState : public QObject {
     QElapsedTimer m_elapsed;
     BrowserPlaybackLedger m_ledger;
     BrowserPlayedTags m_tags;
+    KeyReference m_keyReference;
     UserSettingsPointer m_config;
     bool m_colorEnabled = true;
     QHash<QString, QHash<QString, double>> m_controls;

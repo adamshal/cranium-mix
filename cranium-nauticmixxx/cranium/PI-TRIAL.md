@@ -183,3 +183,18 @@ retained coloring while tracking continues. Reset clears tags without deleting
 listening history and waits for a fresh play/fader opening before re-tagging a
 passage already on air. Restarting clears the tags automatically; the ON/OFF
 preference is saved. See docs/PLAYED-TRACK-TAGS.md in the root checkout.
+
+
+## Harmonic key browsing
+
+BROWSE → KEY highlights the reference deck's key and compatible keys in green.
+The header names the reference deck/key. Touch a key, then choose exact, relative,
+neighboring or all-related keys (1 / 2 / 4 / 6 keys); the resulting list contains
+all tracks in that range, without a BPM restriction. The right-hand range
+preview is also directly touchable. Key results show KEY in the former GENRE
+column, with compatible key cells green independently of played-title tags.
+
+The FLX4 encoder/press and BACK work through the same hierarchy. Re-tapping the
+KEY category opens the key list with touch. A master change updates highlights
+without moving selection or replacing your open result list. See
+docs/KEY-BROWSING.md in the root checkout for reference selection and validation.

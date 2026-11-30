@@ -1,5 +1,19 @@
 # Validation and current limits
 
+Latest local harmonic key-browser update: see [KEY-BROWSING.md](KEY-BROWSING.md).
+The ARM64 Bookworm release selection executes 370 checks: 353 pass, 17 optional
+external-fixture checks skip, zero failures/errors; three existing disabled
+tests remain disabled. Eleven new native tests verify published same/related
+key ranges across all 24 keys, wheel wraparound, normalized spellings including
+F♯/G♭, complete results and bounded previews, reference-deck rules, real control
+and metadata changes, and touch/back navigation with green selected-row
+rendering at 800 x 480 and 1280 x 800 using the actual skin stylesheet.
+The real fullscreen app passes the existing 373 navigation/settings/performance
+GUI assertions and exits normally with code 0. Root host checks pass (56 helper
+tests, two collector tests, 18 controller suites, package/preset contracts and
+40 XML files). Music USB writes, gain, effects, audio routing and MIDI mappings
+are unchanged. Physical Pi/FLX4 key-browsing acceptance follows SD installation.
+
 Latest local session played-tag update: see [PLAYED-TRACK-TAGS.md](PLAYED-TRACK-TAGS.md).
 The ARM64 Bookworm release selection executes 359 checks: 342 pass, 17 optional
 external-fixture checks skip, zero failures/errors; three existing disabled

@@ -110,6 +110,33 @@ class Rx3SourceDelegate : public QStyledItemDelegate {
     }
 };
 
+// Key traffic-light colors must remain visible on a selected blue/gray row.
+// Other facets continue to use their standard delegate unchanged.
+class Rx3KeyFacetDelegate : public QStyledItemDelegate {
+  public:
+    using QStyledItemDelegate::QStyledItemDelegate;
+    void paint(QPainter* painter, const QStyleOptionViewItem& option,
+            const QModelIndex& index) const override {
+        if (!index.data(rx3::kKeyRangeRole).isValid()) {
+            QStyledItemDelegate::paint(painter, option, index);return;
+        }
+        QStyleOptionViewItem opt(option);initStyleOption(&opt,index);
+        painter->save();
+        const bool selected = opt.state & QStyle::State_Selected;
+        const bool categories = parent()->property("categoryFocus").toBool();
+        painter->fillRect(opt.rect, selected ? QColor(categories?"#777777":"#007CE0") :
+                QColor(index.row()%2?"#262626":"#000000"));
+        painter->setFont(opt.font);
+        painter->setPen(index.data(Qt::ForegroundRole).value<QBrush>().color());
+        const auto rect = opt.rect.adjusted(9,0,-6,0);
+        painter->drawText(rect,Qt::AlignLeft|Qt::AlignVCenter,
+                QFontMetrics(opt.font).elidedText(opt.text,Qt::ElideRight,rect.width()));
+        if (index.data(rx3::kKeyReferenceRole).toBool())
+            painter->fillRect(QRect(opt.rect.topLeft(),QSize(3,opt.rect.height())),QColor("#01FF02"));
+        painter->restore();
+    }
+};
+
 class Rx3PreviewTable : public QTableWidget {
   public:
     using QTableWidget::QTableWidget;
@@ -125,6 +152,7 @@ class Rx3PreviewTable : public QTableWidget {
 // native loading, search, playlists and USB discovery; no duplicate database.
 class WRx3Browser : public QWidget, public WBaseWidget {
     friend struct Rx3BrowserTestAccess;
+    friend struct Rx3KeyBrowserTestAccess;
   public:
     WRx3Browser(WLibrary* library, WLibrarySidebar* sidebar, Library* backend, QWidget* parent, UserSettingsPointer config = {})
             : QWidget(parent), WBaseWidget(this), m_config(std::move(config)), m_library(library), m_backend(backend), m_sidebar(sidebar) {
@@ -221,6 +249,7 @@ class WRx3Browser : public QWidget, public WBaseWidget {
         b->addWidget(m_leftColumn,1);
         m_facets=new QListWidget(m_leftColumn);m_facets->setObjectName("RX3BrowserFacets");
         m_facets->setFrameShape(QFrame::NoFrame);
+        m_facets->setItemDelegate(new Rx3KeyFacetDelegate(m_facets));
         m_facets->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
         m_facets->setAlternatingRowColors(true);m_facets->hide();leftLayout->addWidget(m_facets,1);
         m_facets->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
@@ -249,6 +278,13 @@ class WRx3Browser : public QWidget, public WBaseWidget {
         m_previewTracks->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
         m_previewTracks->horizontalHeader()->setStretchLastSection(true);
         m_previewTracks->horizontalHeader()->setDefaultAlignment(Qt::AlignLeft|Qt::AlignVCenter);
+        connect(m_previewTracks,&QTableWidget::cellClicked,this,[this](int row,int) {
+            if(m_level!=BrowserLevel::FacetValues || m_facetField!="key" || row<0 || row>3) return;
+            if(!m_facets->currentItem()) return;
+            const auto key=static_cast<rx3::MusicalKey>(m_facets->currentItem()->data(rx3::kKeyAnchorRole).toInt());
+            if(key==rx3::kUnknownKey) return;
+            showKeyRanges(key);m_facets->setCurrentRow(row);chooseFacet();
+        });
         previewLayout->addWidget(m_previewTracks,1);
         m_preview->hide();b->addWidget(m_preview,1);
         m_library->setParent(browse); m_library->setObjectName("RX3BrowserTracks"); b->addWidget(m_library, 1);
@@ -368,6 +404,10 @@ class WRx3Browser : public QWidget, public WBaseWidget {
         for(const auto& count:QList<QPair<QString,int>>{{"num_microphones",2},{"num_auxiliaries",1}})
             if(ControlObject::exists(ConfigKey("[App]",count.first)) && ControlObject::get(ConfigKey("[App]",count.first))<count.second)
                 ControlObject::set(ConfigKey("[App]",count.first),count.second);
+        auto* keyTimer=new QTimer(this);keyTimer->setInterval(100);
+        connect(keyTimer,&QTimer::timeout,this,[this]{
+            if(isVisible() && m_pages->currentIndex()==0) updateKeyHighlights();
+        });keyTimer->start();
         auto* workflowTimer=new QTimer(this);workflowTimer->setInterval(1000);
         connect(workflowTimer,&QTimer::timeout,this,[this]{refreshSessionWork();});workflowTimer->start();
         QTimer::singleShot(0, this, [this]{ showSources(); refreshTable(); });
@@ -426,7 +466,11 @@ class WRx3Browser : public QWidget, public WBaseWidget {
             if(origin.treeSelection.isValid()) m_sidebar->selectIndex(origin.treeSelection);
             m_categories->setCurrentRow(origin.categoryRow);
             m_facetTracks=origin.facets;m_facetField=origin.field;m_folderPath=origin.folder;
-            m_facets->clear();m_facets->addItems(origin.facetLabels);
+            if((origin.field=="key" || origin.field=="key_ranges") && catalog()) {
+                m_keyIndex.build(catalog()->tracks());
+                if(origin.field=="key_ranges") showKeyRanges(origin.keyAnchor);
+                else showKeyValues();
+            } else {m_facets->clear();m_facets->addItems(origin.facetLabels);}
             m_facets->setCurrentRow(origin.facetRow);
             if(origin.field=="folder") m_backend->showUsbFolder(origin.root,origin.folder);
             else m_backend->rekordboxFeature()->showTrackIds(origin.root,origin.ids,"info-return");
@@ -547,6 +591,7 @@ class WRx3Browser : public QWidget, public WBaseWidget {
         m_categories->viewport()->update();
         const QString selection=categories ? "#777777" : "#007CE0";
         m_sidebar->setStyleSheet(QString("#RX3BrowserFolders::item {height:%1px;} #RX3BrowserFolders::item:selected {background:%2;color:#fff;}").arg(m_browseRowHeight).arg(selection));
+        m_facets->setProperty("categoryFocus",categories);
         m_facets->setStyleSheet(QString("#RX3BrowserFacets::item:selected {background:%1;color:#fff;}").arg(selection));
     }
     void fitBrowseRows() {
@@ -729,13 +774,8 @@ class WRx3Browser : public QWidget, public WBaseWidget {
             for(const auto& entry:folderEntries(m_folderPaths.value(value))) rows.append(entry.fileName());
             setPreview("FOLDER",rows);return;
         }
-        if(m_facetField=="key") {
-            const auto current=catalog();QStringList rows;
-            if(current) {rx3::TrackFilter filter;filter.referenceKey=value;filter.keyMode=1;
-                const auto tracks=current->tracks();
-                for(auto id:filter.apply(tracks)) if(!rows.contains(tracks.value(id).key)) rows.append(tracks.value(id).key);
-            }
-            setPreview("RELATED KEY",rows);return;
+        if(m_facetField=="key" || m_facetField=="key_ranges") {
+            updateKeyPreview();return;
         }
         if(m_facetField=="matching") {
             const auto currentCatalog=catalog();
@@ -773,6 +813,8 @@ class WRx3Browser : public QWidget, public WBaseWidget {
     }
     void refreshTable() {
         if(auto* table=m_library->getCurrentTrackTableView()) {
+            table->setProperty("rx3KeyTracks",m_selectedCategory=="KEY" &&
+                    (m_facetField=="key" || m_facetField=="key_ranges"));
             table->setRx3Browser(true);table->viewport()->installEventFilter(this);
             if(!table->viewport()->property("rx3TouchScroll").toBool()) {
                 table->viewport()->setProperty("rx3TouchScroll",true);
@@ -818,7 +860,7 @@ class WRx3Browser : public QWidget, public WBaseWidget {
         origin.treeSelection=selectedTreeIndex();origin.categoryRow=m_categories->currentRow();
         for(int row=0;row<m_facets->count();++row) origin.facetLabels.append(m_facets->item(row)->text());
         origin.facets=m_facetTracks;origin.field=m_facetField;origin.folder=m_folderPath;
-        origin.facetRow=m_facets->currentRow();origin.returnLevel=m_returnLevel;
+        origin.facetRow=m_facets->currentRow();origin.returnLevel=m_returnLevel;origin.keyAnchor=m_keyAnchor;
         if(auto* table=m_library->getCurrentTrackTableView()) if(auto* model=dynamic_cast<TrackModel*>(table->model()))
             for(int row=0;row<table->model()->rowCount();++row) {
                 const auto id=ids.value(model->getTrackLocation(table->model()->index(row,0)));
@@ -962,6 +1004,10 @@ class WRx3Browser : public QWidget, public WBaseWidget {
         return track.rawMetadata.value(field).toVariant().toString();
     }
     void showFacet(const QString& field) {
+        if(field=="key") {
+            const auto current=catalog();if(!current){showNotice("USB unavailable.");return;}
+            m_keyIndex.build(current->tracks());showKeyValues();return;
+        }
         m_facetField=field;m_facetTracks.clear();m_facets->clear();
         const auto currentCatalog=catalog();
         if(!currentCatalog) {showNotice("USB unavailable.");return;}
@@ -1064,7 +1110,11 @@ class WRx3Browser : public QWidget, public WBaseWidget {
     void chooseFacet() {
         if(!m_facets->currentItem()) return;
         const auto value=m_facets->currentItem()->text();
-
+        if(m_facetField=="key") {
+            const auto key=static_cast<rx3::MusicalKey>(m_facets->currentItem()->data(rx3::kKeyAnchorRole).toInt());
+            if(key!=rx3::kUnknownKey){showKeyRanges(key);return;}
+        }
+        if(!m_backend){showNotice("USB unavailable.");return;}
         if(m_facetField=="folder") {
             const QString path=m_folderPaths.value(value);
             if(m_facets->currentItem()->data(Qt::UserRole).toBool()) {showFolder(path);return;}
@@ -1474,6 +1524,8 @@ class WRx3Browser : public QWidget, public WBaseWidget {
                 m_sidebar->setFocus();updatePlaylistPreview();return;
             }
             if(m_level==BrowserLevel::FacetValues) {
+                if(m_facetField=="key_ranges") m_breadcrumb->setText("KEY / "+KeyUtils::keyToString(m_keyAnchor));
+                else if(m_facetField=="key") m_breadcrumb->setText("KEY");
                 m_facets->show();m_focus=NavigationTarget::Facets;m_facets->setFocus();updateFacetPreview();return;
             }
         }
@@ -1488,6 +1540,9 @@ class WRx3Browser : public QWidget, public WBaseWidget {
                 updatePlaylistPreview();return;
             }
         }
+        if(m_facetField=="key_ranges" && m_level==BrowserLevel::FacetValues) {
+            showKeyValues(m_keyAnchor);return;
+        }
         if(m_facetField=="folder" && m_level==BrowserLevel::FacetValues && m_folderPath!=m_currentRoot) {
             showFolder(QFileInfo(m_folderPath).dir().absolutePath());return;
         }
@@ -1496,6 +1551,12 @@ class WRx3Browser : public QWidget, public WBaseWidget {
         }
         showSources();
     }
+    void showKeyValues(rx3::MusicalKey selected = rx3::kUnknownKey);
+    void showKeyRanges(rx3::MusicalKey key);
+    void showKeyFacetPage();
+    void updateKeyPreview();
+    void updateKeyHighlights(bool force = false);
+    void applyKeyHighlights(rx3::KeyReference reference);
     void showTools();
     void showUtility();
     void closeUtility() {
@@ -1563,7 +1624,7 @@ class WRx3Browser : public QWidget, public WBaseWidget {
         QString root,category,breadcrumb,field,folder;
         QPersistentModelIndex treeRoot,treeSelection;QStringList facetLabels;int categoryRow=0;
         QList<quint32> ids;QMap<QString,QList<quint32>> facets;
-        BrowserLevel returnLevel;int facetRow=0;
+        BrowserLevel returnLevel;int facetRow=0;rx3::MusicalKey keyAnchor=rx3::kUnknownKey;
     };
     QHash<QString,InfoOrigin> m_origins;
     QHash<QString,InfoOrigin> m_playbackOrigins;
@@ -1575,6 +1636,9 @@ class WRx3Browser : public QWidget, public WBaseWidget {
     Library* m_backend;
     QListWidget* m_facets;
     QString m_facetField;
+    rx3::KeyBrowserIndex m_keyIndex;
+    rx3::MusicalKey m_keyAnchor=rx3::kUnknownKey;
+    rx3::KeyReference m_lastKeyReference{-1,rx3::kUnknownKey};
     QMap<QString,QList<quint32>> m_facetTracks;
     QList<quint16> m_categoryIds;
     WLibrarySidebar* m_sidebar;
@@ -1611,5 +1675,6 @@ class WRx3Browser : public QWidget, public WBaseWidget {
     QString m_currentRoot;
 };
 
+#include "widget/wrx3browserkeys.h"
 #include "widget/wrx3browsertools.h"
 #include "widget/wrx3browserutility.h"
