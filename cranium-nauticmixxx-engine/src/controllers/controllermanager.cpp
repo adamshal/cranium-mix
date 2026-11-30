@@ -2,6 +2,7 @@
 
 #include <QSet>
 #include <algorithm>
+#include <utility>
 #include <QThread>
 #include <QDomDocument>
 #include <QFile>
@@ -160,7 +161,7 @@ ControllerManager::ControllerManager(UserSettingsPointer pConfig)
     m_craniumInterfaceReady=std::make_unique<ControlObject>(ConfigKey("[Cranium]","interface_ready"),
             false,false,false,qEnvironmentVariableIntValue("CRANIUM_APPLIANCE")==1?0:1);
     m_discoveryTimer.setInterval(1000);
-    connect(this, &ControllerManager::requestCraniumRefresh, this, &ControllerManager::slotDiscoverFirstController);
+    connect(this, &ControllerManager::requestCraniumRefresh, this, &ControllerManager::slotRefreshCraniumControllers);
     connect(this, &ControllerManager::requestCraniumControllerEnabled, this, &ControllerManager::slotSetCraniumControllerEnabled);
 
     connect(&m_discoveryTimer, &QTimer::timeout,
@@ -250,11 +251,24 @@ void ControllerManager::slotShutdown() {
     m_pThread->quit();
 }
 
+void ControllerManager::slotRefreshCraniumControllers() {
+    const auto controllers = getControllers();
+    // CHECK CONNECTION must really scan an empty/closed MIDI setup, even when
+    // the kernel topology snapshot is unchanged. Never restart healthy MIDI.
+    m_forceCraniumMidiRefresh = std::none_of(controllers.cbegin(), controllers.cend(),
+            [](Controller* controller) {
+                return controller->mappingExtension() == MIDI_MAPPING_EXTENSION && controller->isOpen();
+            });
+    qInfo() << "CRANIUM controller check; fresh MIDI scan:" << m_forceCraniumMidiRefresh;
+    slotDiscoverFirstController();
+}
+
 void ControllerManager::slotDiscoverFirstController() {
+    const bool forceMidiRefresh = std::exchange(m_forceCraniumMidiRefresh, false);
 #if defined(__LINUX__) && defined(__PORTMIDI__)
     for (auto* enumerator : std::as_const(m_enumerators)) {
         auto* midi = qobject_cast<PortMidiEnumerator*>(enumerator);
-        if (!midi || !midi->needsRefresh()) continue;
+        if (!midi || (!forceMidiRefresh && !midi->needsRefresh())) continue;
         // Refresh only MIDI. Other backends may delete objects during a query.
         // PortMidi keeps detached objects alive for queued UI calls and reuses
         // them on reconnect, avoiding dangling preferences/learning pointers.
@@ -271,12 +285,14 @@ void ControllerManager::slotDiscoverFirstController() {
             }
             m_controllers.append(devices);
         }
+        updateCraniumStatus(); // Publish detection before opening a driver/mapping.
         const auto paths = getMappingPaths(m_pConfig);
         for (auto* device : devices) setUpController(device, paths);
         pollIfAnyControllersOpen();
         if (hadMidiDevices || !devices.isEmpty()) emit devicesChanged();
     }
 #else
+    Q_UNUSED(forceMidiRefresh);
     if (getControllers().isEmpty()) slotSetUpDevices();
 #endif
     retryPendingCraniumControllers(m_craniumRetryClock.elapsed());
@@ -320,8 +336,12 @@ void ControllerManager::updateCraniumStatus() {
         QString label = filename;
         if (filename == "Pioneer-DDJ-FLX4-RX3.midi.xml") label = "Cranium FLX4 mapping";
         else label.replace("NauticMixxx", "Cranium").replace("Nautic", "Cranium");
-        status << QVariantMap{{"name", controller->getName()}, {"enabled", controller->isOpen()},
+        QVariantMap entry{{"name", controller->getName()}, {"enabled", controller->isOpen()},
                 {"output", controller->isOutputDevice()}, {"mapping", label}};
+#ifdef __PORTMIDI__
+        if (auto* midi = qobject_cast<PortMidiController*>(controller)) entry.insert(midi->inputHealth());
+#endif
+        status << entry;
     }
     const auto locker = lockMutex(&m_mutex);
     m_craniumStatus = status;
@@ -399,6 +419,7 @@ void ControllerManager::slotSetUpDevices() {
     qDebug() << "ControllerManager: Setting up devices";
 
     updateControllerList();
+    updateCraniumStatus();
     const QList<Controller*> deviceList = getControllerList(false, true);
     QStringList mappingPaths(getMappingPaths(m_pConfig));
 

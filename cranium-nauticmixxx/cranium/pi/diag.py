@@ -9,7 +9,7 @@ def capture():
     for entry in sorted(Path('/sys/bus/usb/devices').glob('*')):
         if not (entry/'idVendor').exists():
             continue
-        fields={}
+        fields={'sysfs_path':entry.name}
         for name in ('idVendor','idProduct','manufacturer','product'):
             try:
                 fields[name]=(entry/name).read_text().strip()
@@ -18,6 +18,11 @@ def capture():
         if fields:
             devices.append(fields)
     evidence={'usb_devices':devices,'audio':{},'midi_nodes':[]}
+    for name in ('usb-startup.json','usb-startup.previous.json'):
+        try:
+            with (Path('/boot/firmware/CNUPDATE')/name).open() as stream:
+                evidence[name]=stream.read(32768)
+        except OSError:pass
     for name,path in [('cards','/proc/asound/cards'),('sequencer','/proc/asound/seq/clients')]:
         try:
             evidence['audio'][name]=Path(path).read_text()

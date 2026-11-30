@@ -2892,6 +2892,33 @@ TEST_F(Rx3ReferenceScaleTest, CraniumEmbeddedSetupPreservesWindowAndBlocksLiveAu
     }
 }
 
+TEST_F(Rx3ReferenceScaleTest, CraniumControllerReportsUnverifiedInputAndUpdatesWithoutResettingSelection) {
+    QVariantMap entry{{"name", "DDJ-FLX4 MIDI 1"}, {"enabled", true},
+            {"output", true}, {"mapping", "Cranium FLX4 mapping"},
+            {"input_events", 0}, {"input_messages", 0}, {"read_calls", 500}, {"read_errors", 0}};
+    CraniumSettings::Services services;
+    services.controllers = [&] { return QVariantList{entry}; };
+    QWidget host;
+    host.resize(800, 480);
+    CraniumSettings settings(services, &host);
+    settings.resize(host.size()); host.show(); settings.show(); settings.openPage(0);
+    auto* detail = settings.findChild<QLabel*>("CraniumControllerDetail");
+    auto* selected = settings.findChild<QComboBox*>("CraniumControllerSelect");
+    ASSERT_TRUE(detail); ASSERT_TRUE(selected);
+    EXPECT_TRUE(detail->text().contains("NOT CONFIRMED"));
+    EXPECT_TRUE(detail->text().contains("500 reads"));
+    QSignalSpy removed(selected->model(), &QAbstractItemModel::rowsRemoved);
+    QSignalSpy reset(selected->model(), &QAbstractItemModel::modelReset);
+    entry["input_events"] = 8; // Device-query SysEx is not a button/knob input.
+    settings.openPage(0);
+    EXPECT_TRUE(detail->text().contains("NOT CONFIRMED"));
+    entry["input_events"] = 1; entry["input_messages"] = 1;
+    settings.openPage(0);
+    EXPECT_TRUE(detail->text().contains("RECEIVING"));
+    EXPECT_EQ(0, removed.size()); EXPECT_EQ(0, reset.size());
+    EXPECT_EQ("DDJ-FLX4 MIDI 1", selected->currentText());
+}
+
 TEST_F(Rx3ReferenceScaleTest, CraniumAudioRoutesRejectClashesAndRetainAdvancedInputsAndOutputs) {
     SoundDeviceId flx;flx.name="DDJ-FLX4";flx.portAudioIndex=3;
     SoundDeviceId otherInterface;otherInterface.name="Other interface";otherInterface.portAudioIndex=4;

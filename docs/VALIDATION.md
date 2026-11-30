@@ -1,5 +1,11 @@
 # Validation and current limits
 
+Latest local FLX4 boot-USB update: see [FLX4-BOOT-USB.md](FLX4-BOOT-USB.md).
+The ARM64 release selection passes 305 tests with 17 optional skips; host
+checks and 361 native GUI assertions pass. Real cold-boot USB recovery is
+pending hardware testing. That document records the boot-service safeguards
+and the separate failing test found outside the release selection.
+
 ## Source being handed off
 
 - Overlay: e3a124f61d9d43d09565b3b2a89bc5994cd585ce.

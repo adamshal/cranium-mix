@@ -65,7 +65,7 @@ void MixxxMainWindow::showCraniumSettings(int page) {
         services.controllers=[controller]{return controller->craniumControllerStatus();};
         services.usbStatus=craniumUsbStatus;
         services.enableController=[controller](QString name,bool enabled){emit controller->requestCraniumControllerEnabled(name,enabled);};
-        services.refreshControllers=[controller]{emit controller->requestCraniumRefresh();};
+        services.refreshControllers=[controller]{qInfo()<<"CRANIUM controller check requested from settings";emit controller->requestCraniumRefresh();};
         services.playing=craniumPlaying;
         services.deckState=[](int deck){const auto group=QString("[Channel%1]").arg(deck);return QVariantMap{
             {"loaded",ControlObject::get(ConfigKey(group,"track_loaded"))>0},

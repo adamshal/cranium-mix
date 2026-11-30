@@ -486,6 +486,7 @@ TEST_F(PortMidiControllerTest, OutputOpenFailureClosesInputBeforeRetryOrRefresh)
 }
 
 #include "controllers/controllermanager.h"
+#include "controllers/midi/portmidienumerator.h"
 #include "controllers/defs_controllers.h"
 #include "control/controlobject.h"
 #include "control/controlpotmeter.h"
@@ -523,6 +524,16 @@ class StartupFlx4Enumerator final : public ControllerEnumerator {
     Controller* secondary=nullptr;
     QList<Controller*> queryDevices()override{++queries;if(!attached)return {};QList<Controller*> devices{controller};if(secondary)devices.append(secondary);return devices;}
 };
+class StartupEmptyPortMidiEnumerator final : public PortMidiEnumerator {
+  public:
+    explicit StartupEmptyPortMidiEnumerator(StartupFlx4Controller* value) : device(value) {}
+    ~StartupEmptyPortMidiEnumerator() override { delete device; }
+    QList<Controller*> queryDevices() override { ++queries;return attached?QList<Controller*>{device}:QList<Controller*>{}; }
+    bool needsRefresh() override { return false; }
+    StartupFlx4Controller* device;
+    int queries = 0;
+    bool attached = false;
+};
 class ControllerManagerCraniumTestAccess {
   public:
     static void inject(ControllerManager& manager,ControllerEnumerator* enumerator) {
@@ -533,6 +544,8 @@ class ControllerManagerCraniumTestAccess {
     static void scan(ControllerManager& manager){manager.slotSetUpDevices();}
     static void retry(ControllerManager& manager,qint64 now){manager.retryPendingCraniumControllers(now);manager.updateCraniumStatus();}
     static bool polling(ControllerManager& manager){return manager.m_pollTimer.isActive();}
+    static void discover(ControllerManager& manager){manager.slotDiscoverFirstController();}
+    static void refresh(ControllerManager& manager){manager.slotRefreshCraniumControllers();}
 };
 class CraniumControllerStartupTest : public MixxxTest {
   protected:
@@ -645,4 +658,59 @@ TEST_F(PortMidiControllerTest, HostReadFailureClosesStaleStreamAndAllowsReopen) 
     openDevice();
     EXPECT_TRUE(m_pController->isOpen());
     closeDevice();
+}
+
+TEST_F(PortMidiControllerTest, OpenButSilentInputIsDistinctFromActualPacketsAndResetsOnReopen) {
+    EXPECT_CALL(*m_mockInput, openInput(_)).Times(2).WillRepeatedly(Return(pmNoError));
+    EXPECT_CALL(*m_mockOutput, openOutput()).Times(2).WillRepeatedly(Return(pmNoError));
+    EXPECT_CALL(*m_mockInput, isOpen()).WillRepeatedly(Return(true));
+    EXPECT_CALL(*m_mockOutput, isOpen()).WillRepeatedly(Return(true));
+    EXPECT_CALL(*m_mockInput, close()).Times(2).WillRepeatedly(Return(pmNoError));
+    EXPECT_CALL(*m_mockOutput, close()).Times(2).WillRepeatedly(Return(pmNoError));
+    EXPECT_CALL(*m_pController, startEngine()).Times(2);
+    EXPECT_CALL(*m_pController, stopEngine()).Times(2);
+    Sequence reads;
+    EXPECT_CALL(*m_mockInput, read(NotNull(), _)).InSequence(reads).WillOnce(Return(0));
+    const PmEvent event = MakeEvent(Pm_Message(0x90, 0x0b, 0x7f), 0);
+    EXPECT_CALL(*m_mockInput, read(NotNull(), _)).InSequence(reads)
+            .WillOnce(DoAll(SetArrayArgument<0>(&event, &event + 1), Return(1)));
+    EXPECT_CALL(*m_pController, receivedShortMessage(0x90, 0x0b, 0x7f, _)).Times(1);
+    openDevice();
+    pollDevice();
+    ASSERT_TRUE(m_pController->isOpen());
+    EXPECT_EQ(1u, m_pController->inputHealth()["read_calls"].toULongLong());
+    EXPECT_EQ(0u, m_pController->inputHealth()["input_events"].toULongLong());
+    pollDevice();
+    const auto health = m_pController->inputHealth();
+    EXPECT_EQ(1u, health["input_events"].toULongLong());
+    EXPECT_EQ(1u, health["input_messages"].toULongLong());
+    EXPECT_EQ(0x90, health["last_input_status"].toInt());
+    closeDevice();
+    openDevice();
+    EXPECT_EQ(2, m_pController->inputHealth()["open_attempts"].toInt());
+    EXPECT_EQ(0u, m_pController->inputHealth()["input_events"].toULongLong());
+    closeDevice();
+}
+
+TEST_F(CraniumControllerStartupTest, CheckConnectionForcesEmptySnapshotButLeavesOpenMidiAlone) {
+    onThread([&] {
+        auto* fresh = new StartupFlx4Controller;
+        auto* backend = new StartupEmptyPortMidiEnumerator(fresh);
+        ControllerManagerCraniumTestAccess::inject(*manager, backend);
+        ControllerManagerCraniumTestAccess::ready(*manager, true);
+        ControllerManagerCraniumTestAccess::scan(*manager);
+        ASSERT_EQ(1, backend->queries);
+        EXPECT_TRUE(manager->getControllers().isEmpty());
+        backend->attached = true;
+        ControllerManagerCraniumTestAccess::discover(*manager);
+        EXPECT_EQ(1, backend->queries); // Unchanged topology would skip the old CHECK.
+        ControllerManagerCraniumTestAccess::refresh(*manager);
+        EXPECT_EQ(2, backend->queries);
+        EXPECT_TRUE(fresh->isOpen());
+        EXPECT_EQ(1, fresh->opens);
+        ControllerManagerCraniumTestAccess::refresh(*manager);
+        EXPECT_EQ(2, backend->queries);
+        EXPECT_EQ(1, fresh->opens);
+        EXPECT_EQ(0, fresh->closes);
+    });
 }

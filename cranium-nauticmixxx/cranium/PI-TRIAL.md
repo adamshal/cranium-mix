@@ -81,6 +81,20 @@ it unless the package staging/install workflow is run.
 
 ## DDJ-FLX4 and audio setup
 
+This build adds boot-only FLX4 USB recovery before graphical login. If the
+controller is missing, the Pi 4 USB ports may power off together for one second
+before music drives are mounted. Mounted USB storage, an active user session
+or a running DJ app blocks that recovery. It does not restart the Pi on normal
+boots or change your selected audio output. The one automatic reboot mentioned
+above is only for installing an update. Physical cold-boot input still needs
+testing; the outcome is recorded in `CNUPDATE/usb-startup.json`.
+
+Controller Setup now reports whether input was actually received, separately
+from a MIDI stream being open. Press a controller button to confirm input.
+CHECK CONNECTION performs a fresh MIDI scan when no MIDI controller is open;
+it never cycles USB power during use. See `docs/FLX4-BOOT-USB.md` in the source
+checkout for guard conditions, recovery override and validation limits.
+
 Tap MENU → CONTROLLER SETUP. The embedded page distinguishes USB hardware
 visibility from MIDI detection and mapping activation. Detected FLX4 MIDI ports
 use the Cranium mapping automatically. Enable/disable controls stay in the same

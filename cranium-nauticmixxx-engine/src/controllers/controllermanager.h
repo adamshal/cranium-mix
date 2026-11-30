@@ -75,6 +75,7 @@ class ControllerManager : public QObject {
     /// preferences dialog on apply, and only open/close changed devices
     void slotSetUpDevices();
     void slotDiscoverFirstController();
+    void slotRefreshCraniumControllers();
     void slotShutdown();
     /// Calls poll() on all devices that have isPolling() true.
     void slotPollDevices();
@@ -85,6 +86,7 @@ class ControllerManager : public QObject {
     QElapsedTimer m_craniumRetryClock;
     QHash<Controller*,QPair<int,qint64>> m_craniumRetries;
     QSet<QString> m_craniumDisabledControllers;
+    bool m_forceCraniumMidiRefresh = false;
     std::unique_ptr<ControlObject> m_craniumInterfaceReady;
     void updateControllerList();
     void updateCraniumStatus();

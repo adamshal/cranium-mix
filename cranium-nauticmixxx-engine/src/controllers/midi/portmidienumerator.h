@@ -2,6 +2,7 @@
 
 #include "controllers/midi/midienumerator.h"
 #include <QStringList>
+#include <QElapsedTimer>
 
 class PortMidiController;
 
@@ -13,15 +14,21 @@ class PortMidiEnumerator : public MidiEnumerator {
     ~PortMidiEnumerator() override;
 
     QList<Controller*> queryDevices() override;
-    bool needsRefresh();
+    virtual bool needsRefresh();
 
   private:
+    friend class CraniumMidiDiscoveryTestAccess;
+    bool needsRefreshAt(const QStringList& current, qint64 nowMs);
+    void recordScanAt(qint64 nowMs);
     // Retain detached objects until shutdown to protect preference-page pointers.
     QList<PortMidiController*> m_allDevices;
     QList<Controller*> m_devices;
     QStringList m_topology;
     QStringList m_pendingTopology;
     bool m_hasScanned=false;
+    QElapsedTimer m_refreshClock;
+    int m_emptyScanAttempts = 0;
+    qint64 m_retryEmptyAtMs = 0;
 };
 
 // For testing.

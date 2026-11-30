@@ -10,7 +10,7 @@ import re
 import shutil
 import subprocess
 
-FILES = (
+LEGACY_FILES = (
     '/boot/firmware/cmdline.txt', '/boot/firmware/config.txt',
     '/home/pi/.config/sway/config',
     '/usr/local/bin/cranium-launch', '/usr/local/bin/cranium-app-menu',
@@ -20,6 +20,10 @@ FILES = (
     '/home/pi/.config/systemd/user/waybar.service.d/cranium.conf',
     '/etc/systemd/system/getty@tty1.service.d/cranium-appliance.conf',
 )
+USB_FILES = ('/usr/local/bin/cranium-usb',
+             '/etc/systemd/system/cranium-usb-startup.service',
+             '/etc/systemd/system/sysinit.target.d/cranium-usb.conf')
+FILES = LEGACY_FILES + USB_FILES
 BEGIN = '# BEGIN CRANIUM quiet startup'
 END = '# END CRANIUM quiet startup'
 OPTIONS = ('quiet', 'loglevel=3', 'logo.nologo', 'vt.global_cursor_default=0',
@@ -114,7 +118,11 @@ def seal(backup, root=Path('/')):
 def restore(backup, root=Path('/')):
     folder = backup / 'startup'
     entries = json.loads((folder / 'files.json').read_text())
-    if [entry['path'] for entry in entries] != list(FILES):
+    names = [entry['path'] for entry in entries]
+    if names == list(LEGACY_FILES):
+        if any((root / name.lstrip('/')).exists() for name in USB_FILES):
+            raise ValueError('Restore the latest startup backup first; USB startup files are still installed.')
+    elif names != list(FILES):
         raise ValueError('Unrecognized startup backup.')
     # Validate the entire restore before writing anything. Later updates or
     # manual edits require deliberate reconciliation, never silent overwrites.

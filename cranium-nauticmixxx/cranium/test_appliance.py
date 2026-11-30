@@ -137,6 +137,25 @@ class RestoreTests(unittest.TestCase):
             appliance.restore(self.backup, self.root)
         self.assertEqual(self.first.read_bytes(), b'updated command')
 
+    def legacy_entries(self):
+        path = self.backup / 'startup/files.json'
+        entries = json.loads(path.read_text())[:len(appliance.LEGACY_FILES)]
+        path.write_text(json.dumps(entries))
+
+    def test_legacy_backup_restores_if_no_new_usb_service_is_installed(self):
+        self.legacy_entries()
+        appliance.restore(self.backup, self.root)
+        self.assertEqual(self.first.read_bytes(), b'original command')
+
+    def test_legacy_restore_cannot_leave_new_usb_service_active(self):
+        self.legacy_entries()
+        service = self.root / appliance.USB_FILES[1].lstrip('/')
+        service.parent.mkdir(parents=True)
+        service.write_text('new service')
+        with self.assertRaisesRegex(ValueError, 'latest startup backup'):
+            appliance.restore(self.backup, self.root)
+        self.assertEqual(self.first.read_bytes(), b'updated command')
+
 
 class PackagingTests(unittest.TestCase):
     def test_helper_tampering_is_detected(self):
