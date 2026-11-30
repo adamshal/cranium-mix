@@ -28,6 +28,8 @@ The exact original commits and build fingerprints are in
   TAG LIST, PLAYLIST, SEARCH, MENU and INFO navigation.
 - Rekordbox USB browsing, playlist touch navigation, and imported grids/key/cues
   preserved when loading tracks by drag-and-drop.
+- Session-only green played-track tags after playback with the channel fader open,
+  with MENU → BROWSER color and reset settings. See [played-track tags](docs/PLAYED-TRACK-TAGS.md).
 - Search keyboard state fixes, embedded controller/audio settings, asynchronous
   device checks, and touch Play/Pause controls in Audio Setup.
 - Proportional two-finger waveform zoom in any orientation. Dragging the central

@@ -1,5 +1,19 @@
 # Validation and current limits
 
+Latest local session played-tag update: see [PLAYED-TRACK-TAGS.md](PLAYED-TRACK-TAGS.md).
+The ARM64 Bookworm release selection executes 359 checks: 342 pass, 17 optional
+external-fixture checks skip, zero failures/errors; three existing disabled
+tests remain disabled. Eight new tests cover the immediate fader-gated tags,
+manual reset, both decks, source identity, preview exclusion, event-driven
+tracking between polls and persisted preference versus fresh session state.
+The existing 60-second history tests still pass. Host checks pass (56 helper
+tests, two collector tests, 18 controller suites, package/preset contracts and
+40 XML files). The real 800 x 480 app passes 373 GUI assertions, including
+opening and committing OFF/ON in the actual utility menu and manual reset.
+The GUI exits cleanly with code 0; no real shutdown or USB eject is executed.
+Physical Pi/FLX4 played-color acceptance follows SD installation. No audio
+processing, gain, output routing or controller mapping is changed.
+
 Latest local FLX4 deck-meter calibration: see [DECK-METER.md](DECK-METER.md).
 The ARM64 release selection passes 334 tests with 17 optional skips and three
 disabled tests. Host checks pass, including the complete LED ladder, +6 dB

@@ -169,3 +169,17 @@ a track plays. Check Connection ends with a result after a short check.
 
 SEARCH switches completely away from MENU to its track results and keyboard.
 Native waveform and page backing is black during performance/browser changes.
+
+
+## Session played-track tags
+
+After a main deck plays with its channel volume above zero, its browser track
+stays green for this application session. There is no one-minute wait for the
+color tag. Loading, previewing, or playing with the channel fader shut does not
+leave a retained tag. Current playback keeps the existing bright green color.
+
+MENU → BROWSER has PLAYED TRACK COLOR (ON/OFF) and RESET PLAYED TAGS. OFF hides
+retained coloring while tracking continues. Reset clears tags without deleting
+listening history and waits for a fresh play/fader opening before re-tagging a
+passage already on air. Restarting clears the tags automatically; the ON/OFF
+preference is saved. See docs/PLAYED-TRACK-TAGS.md in the root checkout.

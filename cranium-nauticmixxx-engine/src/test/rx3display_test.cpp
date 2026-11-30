@@ -692,6 +692,139 @@ TEST(Rx3BrowserPlayback, BothDecksAreTrackedAndSameTrackIsNotCountedTwice) {
     EXPECT_FALSE(ledger.isPlaying("usb-one/track-1"));
     EXPECT_TRUE(ledger.wasPlayed("usb-one/track-1"));
 }
+TEST(Rx3BrowserPlayback, SessionTagsAreImmediateAndSurvivePauseReplacementAndEmptyDecks) {
+    rx3::BrowserPlayedTags tags;
+    tags.observe({{"deck1", "usb-a/track-1", true, 0.001}});
+    EXPECT_TRUE(tags.contains("usb-a/track-1"));
+    tags.observe({{"deck1", "usb-a/track-1", false, 1}});
+    tags.observe({{"deck1", "usb-a/track-2", false, 1}});
+    tags.observe({});
+    EXPECT_TRUE(tags.contains("usb-a/track-1"));
+    EXPECT_FALSE(tags.contains("usb-a/track-2"));
+    EXPECT_EQ(1, tags.count());
+}
+TEST(Rx3BrowserPlayback, SessionTagsRequirePlayAndStrictlyPositiveFiniteChannelFader) {
+    rx3::BrowserPlayedTags tags;
+    for (double volume : {0.0, -0.1, util_double_nan(), std::numeric_limits<double>::infinity()}) {
+        tags.observe({{"deck1", "track-a", true, volume}});
+        EXPECT_FALSE(tags.contains("track-a"));
+    }
+    tags.observe({{"deck1", "track-a", false, 1}});
+    EXPECT_FALSE(tags.contains("track-a"));
+    tags.observe({{"deck1", "track-a", true, 0}});
+    tags.observe({{"deck1", "track-a", true, 0.01}});
+    EXPECT_TRUE(tags.contains("track-a"));
+}
+TEST(Rx3BrowserPlayback, SessionTagResetHoldsOnAirPassageUntilNextPlayOrFaderOpening) {
+    rx3::BrowserPlayedTags tags;
+    tags.observe({{"deck1", "a", true, 1}, {"deck2", "b", true, 1}});
+    tags.reset();
+    for (int i = 0; i < 20; ++i) tags.observe({{"deck1", "a", true, 1}, {"deck2", "b", true, 1}});
+    EXPECT_EQ(0, tags.count());
+    tags.observe({{"deck1", "a", false, 1}, {"deck2", "b", true, 0}});
+    tags.observe({{"deck1", "a", true, 1}, {"deck2", "b", true, 0.01}});
+    EXPECT_TRUE(tags.contains("a")); EXPECT_TRUE(tags.contains("b"));
+}
+TEST(Rx3BrowserPlayback, ResetAllowsANewDeckOrTrackAndNeverLeaksAcrossSessions) {
+    rx3::BrowserPlayedTags tags;
+    tags.observe({{"deck1", "a", true, 1}}); tags.reset();
+    tags.observe({{"deck1", "a", true, 1}, {"deck2", "a", true, 1}});
+    EXPECT_TRUE(tags.contains("a")); EXPECT_EQ(1, tags.count());
+    tags.reset(); tags.observe({{"deck1", "b", true, 1}});
+    EXPECT_TRUE(tags.contains("b")); EXPECT_FALSE(tags.contains("a"));
+    rx3::BrowserPlayedTags nextSession;
+    EXPECT_EQ(0, nextSession.count());
+}
+
+class Rx3PlayedTagTest : public MixxxTest {
+  protected:
+    void SetUp() override { PlayerInfo::create(); }
+    void TearDown() override { PlayerInfo::destroy(); }
+};
+TEST_F(Rx3PlayedTagTest, RealPlayAndFaderEventsTagBetweenPollingTicksWithoutChangingHistory) {
+    ControlObject play(ConfigKey("[Channel1]", "play"));
+    ControlObject volume(ConfigKey("[Channel1]", "volume"));
+    ControlObject preview(ConfigKey("[Channel1]", "cue_preview"));
+    rx3::BrowserPlaybackState state(nullptr, config());
+    const auto track = Track::newTemporary("/tmp/played-tags-a.wav");
+    const QUrl url(rx3::BrowserPlaybackState::identity(track));
+    PlayerInfo::instance().setTrackInfo("[Channel1]", track);
+    volume.set(1); preview.set(1); play.set(1);
+    EXPECT_FALSE(state.wasPlayed(url)); // Cue audition isn't a performance play.
+    preview.set(0); volume.set(0); state.resetPlayedTags();
+    EXPECT_FALSE(state.wasPlayed(url));
+    volume.set(0.001); play.set(0); // No timer/event-loop wait: even a short play counts.
+    EXPECT_TRUE(state.wasPlayed(url));
+    EXPECT_TRUE(state.playedTracks().isEmpty()); // 60-second history remains separate.
+    PlayerInfo::instance().setTrackInfo("[Channel1]", {});
+    EXPECT_TRUE(state.wasPlayed(url)); EXPECT_FALSE(state.isPlaying(url));
+    state.resetPlayedTags(); EXPECT_FALSE(state.wasPlayed(url));
+}
+TEST_F(Rx3PlayedTagTest, DisplayToggleKeepsSessionTagsButOnlyPreferenceSurvivesRestart) {
+    ControlObject play(ConfigKey("[Channel1]", "play"));
+    ControlObject volume(ConfigKey("[Channel1]", "volume"));
+    ControlObject preview(ConfigKey("[Channel1]", "cue_preview"));
+    const auto track = Track::newTemporary("/tmp/played-tags-b.wav");
+    const QUrl url(rx3::BrowserPlaybackState::identity(track));
+    {
+        rx3::BrowserPlaybackState state(nullptr, config());
+        EXPECT_TRUE(state.playedColorEnabled());
+        PlayerInfo::instance().setTrackInfo("[Channel1]", track);
+        state.setPlayedColorEnabled(false); volume.set(1); play.set(1); play.set(0);
+        EXPECT_EQ(1, state.playedTagCount()); EXPECT_FALSE(state.wasPlayed(url));
+        state.setPlayedColorEnabled(true); EXPECT_TRUE(state.wasPlayed(url));
+        state.setPlayedColorEnabled(false);
+    }
+    saveAndReloadConfig();
+    rx3::BrowserPlaybackState nextSession(nullptr, config());
+    EXPECT_FALSE(nextSession.playedColorEnabled());
+    nextSession.setPlayedColorEnabled(true); EXPECT_FALSE(nextSession.wasPlayed(url));
+    EXPECT_EQ(0, nextSession.playedTagCount());
+}
+TEST_F(Rx3PlayedTagTest, PreviewPlayersAreExcludedAndIndependentDecksKeepIndependentTags) {
+    ControlObject play1(ConfigKey("[Channel1]", "play"));
+    ControlObject volume1(ConfigKey("[Channel1]", "volume"));
+    ControlObject cue1(ConfigKey("[Channel1]", "cue_preview"));
+    ControlObject play2(ConfigKey("[Channel2]", "play"));
+    ControlObject volume2(ConfigKey("[Channel2]", "volume"));
+    ControlObject cue2(ConfigKey("[Channel2]", "cue_preview"));
+    ControlObject previewPlay(ConfigKey("[PreviewDeck1]", "play"));
+    const auto a = Track::newTemporary("/tmp/played-tags-a.wav");
+    const auto b = Track::newTemporary("/tmp/played-tags-b.wav");
+    const auto preview = Track::newTemporary("/tmp/played-tags-preview.wav");
+    rx3::BrowserPlaybackState state(nullptr);
+    PlayerInfo::instance().setTrackInfo("[Channel1]", a);
+    PlayerInfo::instance().setTrackInfo("[Channel2]", b);
+    PlayerInfo::instance().setTrackInfo("[PreviewDeck1]", preview);
+    previewPlay.set(1); volume1.set(1); play1.set(1); play2.set(1);
+    EXPECT_TRUE(state.wasPlayed(QUrl(rx3::BrowserPlaybackState::identity(a))));
+    EXPECT_FALSE(state.wasPlayed(QUrl(rx3::BrowserPlaybackState::identity(b))));
+    EXPECT_FALSE(state.wasPlayed(QUrl(rx3::BrowserPlaybackState::identity(preview))));
+    volume2.set(0.1); EXPECT_EQ(2, state.playedTagCount());
+    state.resetPlayedTags(); QTest::qWait(220); EXPECT_EQ(0, state.playedTagCount());
+    play1.set(0); play1.set(1); EXPECT_EQ(1, state.playedTagCount());
+}
+TEST_F(Rx3PlayedTagTest, RekordboxIdentityMatchesViewsAndDoesNotCollideAcrossUsbSources) {
+    const auto usb1 = std::make_shared<mixxx::rekordbox::SessionState>();
+    const auto usb2 = std::make_shared<mixxx::rekordbox::SessionState>();
+    const auto a = Track::newTemporary(mixxx::FileAccess(mixxx::FileInfo("/media/one/song.wav")),
+            mixxx::TrackUsePolicy::rekordboxUsbPolicy(), mixxx::SourceBinding::rekordboxUsb(7, usb1));
+    const auto same = Track::newTemporary(mixxx::FileAccess(mixxx::FileInfo("/media/one/song.wav")),
+            mixxx::TrackUsePolicy::rekordboxUsbPolicy(), mixxx::SourceBinding::rekordboxUsb(7, usb1));
+    const auto other = Track::newTemporary(mixxx::FileAccess(mixxx::FileInfo("/media/two/song.wav")),
+            mixxx::TrackUsePolicy::rekordboxUsbPolicy(), mixxx::SourceBinding::rekordboxUsb(7, usb2));
+    EXPECT_EQ(rx3::BrowserPlaybackState::identity(a), rx3::BrowserPlaybackState::identity(same));
+    EXPECT_NE(rx3::BrowserPlaybackState::identity(a), rx3::BrowserPlaybackState::identity(other));
+    QUrl viewUrl; viewUrl.setScheme("rekordbox-usb");
+    viewUrl.setHost(usb1->identifier().uuid().toString(QUuid::WithoutBraces));
+    viewUrl.setPath("/track/7");
+    EXPECT_EQ(viewUrl, QUrl(rx3::BrowserPlaybackState::identity(a)));
+    rx3::BrowserPlayedTags tags;
+    tags.observe({{"deck1", viewUrl.toString(), true, 1}});
+    EXPECT_TRUE(tags.contains(rx3::BrowserPlaybackState::identity(same)));
+    EXPECT_FALSE(tags.contains(rx3::BrowserPlaybackState::identity(other)));
+}
+
 TEST(Rx3BrowserPlayback, ColorsAndLosslessMarkerFollowPlaybackState) {
     EXPECT_EQ(QColor("#01FF02"), rx3::browserTrackColor(true,false));
     EXPECT_EQ(QColor("#01FF02"), rx3::browserTrackColor(true,true));
