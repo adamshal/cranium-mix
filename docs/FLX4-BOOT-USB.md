@@ -73,7 +73,9 @@ not changed here and needs separate review; this is not a claim that the full
 upstream test suite passes. Initial exploratory full-suite runs also lacked the
 skin test environment and included timer/decoder/metadata fixture failures.
 
-**Physical cold-boot recovery is not yet verified.** After installing, test with
+**The user reported the cold-boot update worked on November 29, 2026.** This is
+a user hardware report, not a direct automated hardware measurement. For future
+regression checks, test with
 the FLX4 connected to its computer/data port before applying Pi power. Once the
 performance screen appears, press a controller button and check input status;
 then test a clean shutdown and another cold boot. If still absent, return the SD

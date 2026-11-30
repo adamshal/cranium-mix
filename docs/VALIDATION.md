@@ -1,5 +1,11 @@
 # Validation and current limits
 
+Latest local Master Level update: see [MASTER-LEVEL.md](MASTER-LEVEL.md).
+The ARM64 release selection passes 329 tests, with 17 optional fixture skips,
+zero failures/errors and three disabled tests. Host checks (55 helper tests,
+two collector tests and existing controller/package/XML checks) and 361 native
+GUI assertions pass. Physical knob/audio acceptance follows the SD update.
+
 Latest local FLX4 boot-USB update: see [FLX4-BOOT-USB.md](FLX4-BOOT-USB.md).
 The ARM64 release selection passes 305 tests with 17 optional skips; host
 checks and 361 native GUI assertions pass. Real cold-boot USB recovery is

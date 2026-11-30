@@ -4,6 +4,8 @@
 #include <vector>
 #include <memory>
 #include "engine/craniumoutputlimiter.h"
+#include "engine/craniummasterlevel.h"
+#include "control/pollingcontrolproxy.h"
 #include <QString>
 
 #include "audio/types.h"
@@ -94,6 +96,8 @@ class SoundDevice {
     bool m_craniumAudioProtected=false;
     // Created/reset during output configuration, never in the callback.
     std::vector<std::unique_ptr<CraniumOutputLimiter>> m_craniumOutputLimiters;
+    PollingControlProxy m_craniumMasterLevel;
+    std::vector<CraniumMasterLevel> m_craniumMasterOutputs;
     QList<AudioOutputBuffer> m_audioOutputs;
     QList<AudioInputBuffer> m_audioInputs;
 };

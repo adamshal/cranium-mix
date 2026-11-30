@@ -10,6 +10,7 @@
 #include <QtDebug>
 
 #include "control/controlobject.h"
+#include "control/controlpotmeter.h"
 #include "engine/controls/ratecontrol.h"
 #include "mixer/basetrackplayer.h"
 #include "preferences/usersettings.h"
@@ -1068,12 +1069,89 @@ class CraniumTestSoundDevice : public SoundDevice {
   public:
     explicit CraniumTestSoundDevice(UserSettingsPointer c):SoundDevice(c,nullptr){m_numOutputChannels=mixxx::audio::ChannelCount::fromInt(4);}
     using SoundDevice::composeOutputBuffer;
+    void setName(const QString& name) { m_deviceId.name = name; }
     SoundDeviceStatus open(bool,int) override{return SoundDeviceStatus::Ok;}
     bool isOpen()const override{return true;}SoundDeviceStatus close() override{return SoundDeviceStatus::Ok;}
     void readProcess(SINT)override{}void writeProcess(SINT)override{}QString getError()const override{return {};}
     mixxx::audio::SampleRate getDefaultSampleRate()const override{return mixxx::audio::SampleRate(48000);}
 };
 class CraniumAudioDeviceTest : public MixxxTest {};
+TEST_F(CraniumAudioDeviceTest, MasterKnobSilencesPiMainWithoutChangingHeadphoneCueOrSourceBuffers) {
+    config()->setValue(ConfigKey("[Cranium]", "AudioProtection"), true);
+    ControlPotmeter level(ConfigKey("[Cranium]", "master_level"), 0, 1);
+    level.set(1);
+    CraniumTestSoundDevice device(config());
+    device.setName("bcm2835 Headphones");
+    device.setSampleRate(mixxx::audio::SampleRate(48000));
+    std::vector<float> main(1024*2, .4f), headphones(1024*2, .2f), output(1024*4);
+    ASSERT_EQ(SoundDeviceStatus::Ok, device.addOutput(AudioOutputBuffer(AudioOutput(AudioPathType::Main,0,mixxx::audio::ChannelCount::stereo()),main.data())));
+    ASSERT_EQ(SoundDeviceStatus::Ok, device.addOutput(AudioOutputBuffer(AudioOutput(AudioPathType::Headphones,2,mixxx::audio::ChannelCount::stereo()),headphones.data())));
+    device.composeOutputBuffer(output.data(), 1024, 0, 4);
+    EXPECT_FLOAT_EQ(.4f, output[4000]);
+    level.set(.5);
+    device.composeOutputBuffer(output.data(), 1024, 0, 4);
+    for (int i = 250; i < 1024; ++i) {
+        EXPECT_FLOAT_EQ(.1f, output[4*i]);
+        EXPECT_FLOAT_EQ(output[4*i], output[4*i+1]);
+        EXPECT_FLOAT_EQ(.2f, output[4*i+2]);
+        EXPECT_FLOAT_EQ(.2f, output[4*i+3]);
+    }
+    level.set(0);
+    device.composeOutputBuffer(output.data(), 1024, 0, 4);
+    for (int i = 250; i < 1024; ++i) EXPECT_EQ(0, output[4*i]);
+    EXPECT_TRUE(std::all_of(main.begin(),main.end(),[](float v){return v==.4f;}));
+    EXPECT_TRUE(std::all_of(headphones.begin(),headphones.end(),[](float v){return v==.2f;}));
+    level.set(1);
+    device.composeOutputBuffer(output.data(), 1024, 0, 4);
+    EXPECT_FLOAT_EQ(.4f, output[4000]);
+}
+TEST_F(CraniumAudioDeviceTest, Flx4HardwareRcaAvoidsDoubleAttenuationButOtherMainPairsRemainControllable) {
+    ControlPotmeter level(ConfigKey("[Cranium]", "master_level"), 0, 1);
+    level.set(0);
+    for (int base : {0,2}) {
+        CraniumTestSoundDevice device(config());device.setName("DDJ-FLX4: USB Audio (hw:2,0)");
+        std::vector<float> main(512*2,.3f),output(512*4);
+        ASSERT_EQ(SoundDeviceStatus::Ok,device.addOutput(AudioOutputBuffer(AudioOutput(AudioPathType::Main,base,mixxx::audio::ChannelCount::stereo()),main.data())));
+        device.composeOutputBuffer(output.data(),512,0,4);
+        for(int i=0;i<512;++i)EXPECT_FLOAT_EQ(base==0?.3f:0, output[i*4+base]);
+    }
+}
+TEST_F(CraniumAudioDeviceTest, StereoAndMonoMasterStartAtReportedKnobLevelAndResetWithRouteChanges) {
+    ControlPotmeter level(ConfigKey("[Cranium]", "master_level"), 0, 1);
+    for(bool mono:{false,true}) {
+        level.set(.5);CraniumTestSoundDevice device(config());
+        std::vector<float> main(512*2,.4f),output(512*2);
+        const AudioOutputBuffer route(AudioOutput(AudioPathType::Main,0,mono?mixxx::audio::ChannelCount::mono():mixxx::audio::ChannelCount::stereo()),main.data());
+        ASSERT_EQ(SoundDeviceStatus::Ok,device.addOutput(route));
+        device.composeOutputBuffer(output.data(),512,3,mono?1:2);
+        EXPECT_FLOAT_EQ(.1f,output[0]); // No unity burst on device open.
+        device.clearOutputs();level.set(0);ASSERT_EQ(SoundDeviceStatus::Ok,device.addOutput(route));
+        device.composeOutputBuffer(output.data(),512,3,mono?1:2);
+        EXPECT_EQ(0,output[0]);
+    }
+}
+TEST(CraniumMasterLevelTest, EveryPositionIsMonotonicAndBoundedWithExactSilenceAndUnity) {
+    float previous=-1;
+    for(int value=0;value<16384;++value) {
+        const float level=value/16383.0f;CraniumMasterLevel volume(true,level);
+        float samples[2]={1, .5f};volume.process(samples,1,48000,2,2,level);
+        EXPECT_GE(samples[0],previous);EXPECT_LE(samples[0],1);EXPECT_GE(samples[0],0);
+        EXPECT_FLOAT_EQ(samples[0]*.5f,samples[1]);previous=samples[0];
+        if (value == 0) { EXPECT_EQ(0, samples[0]); }
+        if (value == 16383) { EXPECT_EQ(1, samples[0]); }
+    }
+}
+TEST(CraniumMasterLevelTest, VolumeRampIsContinuousAcrossBlocksAndReachesExactMuteWithinFiveMilliseconds) {
+    for(int rate:{44100,48000,96000}) {
+        CraniumMasterLevel volume;float previous=1;
+        for(int block=0;block<16;++block) {
+            float data[128];std::fill(std::begin(data),std::end(data),1);
+            volume.process(data,64,rate,2,2,0);
+            for(int i=0;i<64;++i){EXPECT_LE(data[2*i],previous);EXPECT_GE(data[2*i],0);EXPECT_FLOAT_EQ(data[2*i],data[2*i+1]);EXPECT_LE(previous-data[2*i],1.0f/(rate/200)+.00001f);previous=data[2*i];}
+        }
+        EXPECT_EQ(0,previous);
+    }
+}
 TEST_F(CraniumAudioDeviceTest, RealDeviceCompositionProtectsRcaMainAndHeadphonesIndependentlyWithoutFirstClamping) {
     config()->setValue(ConfigKey("[Cranium]","AudioProtection"),true);CraniumTestSoundDevice device(config());device.setSampleRate(mixxx::audio::SampleRate(48000));
     std::vector<float> loud(6000*2),quiet(6000*2),output(6000*4);

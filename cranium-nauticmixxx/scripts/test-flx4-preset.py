@@ -21,7 +21,7 @@ assert len(controls) >= 200  # Keep the original full controller mapping.
 assert len(root.findall("./controller/outputs/output")) >= 100
 messages = [(control.findtext("status"), control.findtext("midino")) for control in controls]
 assert not [message for message, count in Counter(messages).items() if count > 1]
-added_messages = {("0x96", "0x68"), ("0x96", "0x7A")}
+added_messages = {("0x96", "0x68"), ("0x96", "0x7A"), ("0xB6", "0x08"), ("0xB6", "0x28")}
 original_messages = sorted(set(messages) - added_messages)
 original_signature = sha256(
     "\n".join(f"{status}:{number}" for status, number in original_messages).encode()
@@ -39,6 +39,10 @@ expected = {
     ("0x96", "0x47"): ("[Channel2]", "LoadSelectedTrack"),
 }
 by_message = dict(zip(messages, controls))
+for message, option in [(('0xB6', '0x08'), 'fourteen-bit-msb'), (('0xB6', '0x28'), 'fourteen-bit-lsb')]:
+    control = by_message[message]
+    assert (control.findtext('group'), control.findtext('key')) == ('[Cranium]', 'master_level')
+    assert control.find('options/' + option) is not None
 for message, (group, key) in expected.items():
     control = by_message[message]
     assert (control.findtext("group"), control.findtext("key")) == (group, key)

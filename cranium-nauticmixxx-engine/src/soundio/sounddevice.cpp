@@ -15,7 +15,8 @@ SoundDevice::SoundDevice(UserSettingsPointer config, SoundManager* sm)
           m_numInputChannels(mixxx::audio::ChannelCount::stereo()),
           m_sampleRate(SoundManagerConfig::kMixxxDefaultSampleRate),
           m_hostAPI("Unknown API"),
-          m_configFramesPerBuffer(0) {
+          m_configFramesPerBuffer(0),
+          m_craniumMasterLevel(ConfigKey("[Cranium]", "master_level"), ControlFlag::AllowMissingOrInvalid) {
     m_craniumAudioProtected=qEnvironmentVariableIntValue("CRANIUM_APPLIANCE")==1 ||
         config->getValue<bool>(ConfigKey("[Cranium]","AudioProtection"),false);
 }
@@ -56,12 +57,20 @@ SoundDeviceStatus SoundDevice::addOutput(const AudioOutputBuffer& out) {
     }
     m_audioOutputs.append(out);
     m_craniumOutputLimiters.emplace_back(std::make_unique<CraniumOutputLimiter>());
+    // FLX4 RCA channels 1-2 already follow its hardware Master Level knob.
+    // Its headphone pair, or a separate DAC/Pi jack, must not be confused with RCA.
+    const auto group = out.getChannelGroup();
+    const bool hardwareMaster = m_deviceId.name.contains("DDJ-FLX4", Qt::CaseInsensitive) &&
+            group.getChannelBase() + group.getChannelCount() <= 2;
+    m_craniumMasterOutputs.emplace_back(out.getType() == AudioPath::AudioPathType::Main && !hardwareMaster,
+            m_craniumMasterLevel.valid() ? float(m_craniumMasterLevel.get()) : 1.0f);
     return SoundDeviceStatus::Ok;
 }
 
 void SoundDevice::clearOutputs() {
     m_audioOutputs.clear();
     m_craniumOutputLimiters.clear();
+    m_craniumMasterOutputs.clear();
 }
 
 SoundDeviceStatus SoundDevice::addInput(const AudioInputBuffer& in) {
@@ -156,6 +165,14 @@ void SoundDevice::composeOutputBuffer(CSAMPLE* outputBuffer,
             const auto group=m_audioOutputs.at(index).getChannelGroup();
             m_craniumOutputLimiters[index]->process(outputBuffer+group.getChannelBase(),framesToCompose,
                     int(m_sampleRate.value()),iFrameSize,group.getChannelCount());
+        }
+    }
+    if (m_craniumMasterLevel.valid()) {
+        const float level = float(m_craniumMasterLevel.get());
+        for (int index = 0; index < m_audioOutputs.size(); ++index) {
+            const auto group = m_audioOutputs.at(index).getChannelGroup();
+            m_craniumMasterOutputs[index].process(outputBuffer + group.getChannelBase(), framesToCompose,
+                    int(m_sampleRate.value()), iFrameSize, group.getChannelCount(), level);
         }
     }
 }

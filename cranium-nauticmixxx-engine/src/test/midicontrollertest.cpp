@@ -658,3 +658,34 @@ TEST_F(MidiControllerTest, JSInputHandler_ErrorWhenStatusIsTooSmall) {
     ASSERT_TRUE(isError);
     EXPECT_EQ(getInputMappingCount(), 0);
 }
+
+TEST_F(MidiControllerTest, CraniumMasterLevelUsesFlx4FourteenBitMessagesInEitherOrder) {
+    const ConfigKey key("[Cranium]", "master_level");
+    ControlPotmeter level(key, 0, 1);
+    MidiOptions msb, lsb;
+    msb.setFlag(MidiOption::FourteenBitMSB);
+    lsb.setFlag(MidiOption::FourteenBitLSB);
+    addMapping(MidiInputMapping(MidiKey(0xB6, 0x08), msb, key));
+    addMapping(MidiInputMapping(MidiKey(0xB6, 0x28), lsb, key));
+    m_pController->setMapping(m_pMapping);
+    for (bool reverse : {false, true}) {
+        double previous = -1;
+        for (int value : {0, 1, 8191, 8192, 8193, 16382, 16383}) {
+            if (reverse) receivedShortMessage(0xB6, 0x28, value & 0x7f);
+            receivedShortMessage(0xB6, 0x08, value >> 7);
+            if (!reverse) receivedShortMessage(0xB6, 0x28, value & 0x7f);
+            const double observed = level.get();
+            EXPECT_GE(observed, previous); EXPECT_LE(observed, 1); EXPECT_GE(observed, 0);
+            if (value == 0) { EXPECT_EQ(0, observed); }
+            if (value == 1) { EXPECT_GT(observed, 0); EXPECT_LT(observed, .001); }
+            if (value == 8191) { EXPECT_LT(observed, .5); }
+            if (value == 8192) { EXPECT_EQ(.5, observed); }
+            if (value == 8193) { EXPECT_GT(observed, .5); }
+            if (value == 16383) { EXPECT_EQ(1, observed); }
+            previous = observed;
+        }
+        receivedShortMessage(0xB6, 0x08, 0);
+        receivedShortMessage(0xB6, 0x28, 0);
+        EXPECT_EQ(0, level.get());
+    }
+}

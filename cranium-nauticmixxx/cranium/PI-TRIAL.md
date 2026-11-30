@@ -81,6 +81,13 @@ it unless the package staging/install workflow is run.
 
 ## DDJ-FLX4 and audio setup
 
+MASTER LEVEL now controls the selected master output from silence at minimum
+to unity gain (0 dB) at maximum, with smooth changes. The Pi jack and external
+DACs use software volume; FLX4 RCA channels 1–2 retain their hardware volume
+without doubling the attenuation. Headphone cue and recording levels remain
+independent. The installer updates the existing FLX4 preset with a backup and
+keeps your selected audio device. See `docs/MASTER-LEVEL.md` in the source.
+
 This build adds boot-only FLX4 USB recovery before graphical login. If the
 controller is missing, the Pi 4 USB ports may power off together for one second
 before music drives are mounted. Mounted USB storage, an active user session

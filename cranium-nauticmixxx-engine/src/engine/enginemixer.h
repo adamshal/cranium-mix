@@ -255,6 +255,7 @@ class EngineMixer : public QObject, public AudioSource {
 
   private:
     std::unique_ptr<ControlObject> m_craniumAudioProtected;
+    std::unique_ptr<ControlObject> m_craniumMasterLevel;
     CraniumOutputLimiter m_craniumRecordLimiter;
     // Processes active channels. The sync lock channel (if any) is processed
     // first and all others are processed after. Populates m_activeChannels,
