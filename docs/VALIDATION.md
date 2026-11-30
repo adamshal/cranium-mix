@@ -1,5 +1,20 @@
 # Validation and current limits
 
+Latest local USB-lifecycle update: see [USB-LIFECYCLE.md](USB-LIFECYCLE.md).
+The ARM64 Bookworm release selection executes 376 checks: 359 pass, 17 optional
+fixture checks skip, zero failures/errors; three existing disabled tests remain.
+Root host checks pass (82 helper tests, two collector tests, 18 controller
+suites and the existing package/preset/XML contracts). Disposable Linux FAT16,
+FAT32 and exFAT images reject filesystem and raw-block writes after protection;
+whole-image hashes stay unchanged and read-only filesystem checks succeed.
+The real fullscreen 800 x 480 app passes 373 GUI assertions and exits with
+code 0; the GUI only arms shutdown, and native fake services test later stages.
+These are software and virtual block-device checks, not physical Pi/drive
+acceptance or a diagnosis of the reported corruption. The affected USB is not
+connected and the spare music USB was left untouched. Audio DSP/gain, controller
+mappings, key browsing and played tags are preserved. No SD installation or
+GitHub push accompanies update preparation.
+
 Latest local harmonic key-browser update: see [KEY-BROWSING.md](KEY-BROWSING.md).
 The ARM64 Bookworm release selection executes 370 checks: 353 pass, 17 optional
 external-fixture checks skip, zero failures/errors; three existing disabled

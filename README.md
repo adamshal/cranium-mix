@@ -21,6 +21,10 @@ The exact original commits and build fingerprints are in
 - Protected read-only music USB mounting, internal play history, SOURCE eject,
   confirmed system shutdown and lower-cost Pi Master Tempo processing. See
   [USB protection and audio-load repair](docs/USB-SAFETY-AND-AUDIO-LOAD.md).
+- Kernel-verified music USB write protection, whole-drive SOURCE eject and
+  explicit USB unmount verification before shutdown. Shared USB boot-power
+  recovery refuses attached storage. See [USB lifecycle](docs/USB-LIFECYCLE.md)
+  for validation and remaining physical checks.
 - Reversible quiet startup, one USB automounter, a desktop keyboard only in
   Developer Mode, and bounded performance diagnostics. See
   [startup/update notes](docs/APPLIANCE-STARTUP.md); Pi verification is pending.
