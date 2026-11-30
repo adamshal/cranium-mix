@@ -10,6 +10,8 @@
 #include <QSaveFile>
 #include <QStorageInfo>
 #include <QTimer>
+#include <QThreadPool>
+#include <QtConcurrentRun>
 #include <functional>
 #include <memory>
 #include <utility>
@@ -25,6 +27,17 @@ inline QString saveLocalHistory(const QString& base, const QString& session,
     const auto bytes=QJsonDocument(QJsonObject{{"session",session},{"name",name},{"tracks",tracks}}).toJson();
     if(!file.open(QIODevice::WriteOnly)||file.write(bytes)!=bytes.size()||!file.commit()) return file.errorString();
     return {};
+}
+inline QFuture<QString> saveLocalHistoryAsync(const QString& appDataDirectory,
+        const QString& session, const QString& name, const QJsonArray& tracks,
+        QThreadPool* pool = QThreadPool::globalInstance()) {
+    // Materialize an owning QString BEFORE crossing the worker boundary.
+    // With QT_USE_QSTRINGBUILDER, auto(path() + suffix) holds references to a
+    // destroyed temporary and later causes invalid allocations/path contents.
+    const QString base = QDir(appDataDirectory).filePath(QStringLiteral("cranium-history"));
+    return QtConcurrent::run(pool, [base, session, name, tracks] {
+        return saveLocalHistory(base, session, name, tracks);
+    });
 }
 inline QString ejectRefusal(const QString& root,const QByteArray& device,bool busy) {
     if(busy) return "Stop and unload this USB's decks and previews before ejecting. Stop recording first.";

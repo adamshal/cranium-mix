@@ -89,8 +89,13 @@ int PortMidiController::open() {
         }
     }
     startEngine();
-    applyMapping();
+    // Initial LED/state output handlers must see an open transport. A failed
+    // script initialization is not a working connection: close it for retry.
     setOpen(true);
+    if (!applyMapping()) {
+        close();
+        return -3;
+    }
     return 0;
 }
 
@@ -137,6 +142,10 @@ bool PortMidiController::poll() {
 
     if (numEvents < 0) {
         qCWarning(m_logInput) << "PortMidi error:" << Pm_GetErrorText((PmError)numEvents);
+        // A stale boot-time stream may open successfully but fail every read.
+        // Stop its scripts/output and let the manager recover it. A buffer
+        // overflow is transient and does not require reopening the device.
+        if (numEvents != pmBufferOverflow) close();
         return false;
     }
 

@@ -287,7 +287,8 @@ void ControllerManager::retryPendingCraniumControllers(qint64 nowMs) {
     if(CmdlineArgs::Instance().getSafeMode() || !m_craniumInterfaceReady->toBool())return;
     const auto paths=getMappingPaths(m_pConfig);
     for(auto* controller:getControllers()) {
-        if(!controller->isInputDevice() || !controller->getName().contains("DDJ-FLX4",Qt::CaseInsensitive))continue;
+        if(!controller->isInputDevice() || controller->mappingExtension()!=MIDI_MAPPING_EXTENSION ||
+                !controller->getName().contains("DDJ-FLX4",Qt::CaseInsensitive))continue;
         if(controller->isOpen()){m_craniumRetries.remove(controller);continue;}
         if(m_craniumDisabledControllers.contains(controller->getName()))continue;
         auto& retry=m_craniumRetries[controller];
@@ -312,6 +313,8 @@ void ControllerManager::updateCraniumStatus() {
     QVariantList status;
     for (auto* controller : getControllers()) {
         if (!controller->isInputDevice()) continue;
+        if (controller->getName().contains("DDJ-FLX4", Qt::CaseInsensitive) &&
+                controller->mappingExtension() != MIDI_MAPPING_EXTENSION) continue;
         const auto mapping = controller->getMapping();
         const QString filename = mapping ? QFileInfo(mapping->filePath()).fileName() : QString();
         QString label = filename;
@@ -410,6 +413,11 @@ void ControllerManager::slotSetUpDevices() {
 void ControllerManager::setUpController(Controller* pController, const QStringList& mappingPaths) {
     QString name = pController->getName();
 
+    // The FLX4 also exposes a vendor HID interface. The RX3 preset is MIDI,
+    // and opening that unrelated interface with it can interfere with startup.
+    if (name.contains("DDJ-FLX4", Qt::CaseInsensitive) &&
+            pController->mappingExtension() != MIDI_MAPPING_EXTENSION) return;
+
     // Discovery retries must not restart a working mapping or defeat an
     // intentional disable. In appliance mode wait for the skin's controls.
     if(pController->isOpen() || m_craniumDisabledControllers.contains(name))return;
@@ -419,7 +427,8 @@ void ControllerManager::setUpController(Controller* pController, const QStringLi
     QString deviceName = sanitizeDeviceName(name);
 
     QString automaticMapping;
-    const QString rx3Mapping = nauticRx3MappingForDevice(name);
+    const QString rx3Mapping = pController->mappingExtension() == MIDI_MAPPING_EXTENSION
+            ? nauticRx3MappingForDevice(name) : QString();
     const bool isInpulse500 =
             rx3Mapping == QString::fromLatin1(kInpulse500Rx3Mapping);
     if (!rx3Mapping.isEmpty()) {
@@ -436,6 +445,7 @@ void ControllerManager::setUpController(Controller* pController, const QStringLi
                                  QStringLiteral("*.hid.xml"),
                                  QStringLiteral("*.bulk.xml")},
                          QDir::Files, QDir::Name)) {
+                if (!fileName.endsWith(pController->mappingExtension())) continue;
                 const QFileInfo candidate(mappingDir.filePath(fileName));
                 const MappingInfo info(candidate.absoluteFilePath());
                 if (info.isValid() &&

@@ -211,3 +211,31 @@ Wayland session with appliance mode enabled, including fullscreen, default
 Q/MT/REVERB controls, WIDE selection, USB eject and system navigation. No actual
 USB eject or shutdown is executed. The rebuilt offline package is prepared
 for the next SD transfer; neither the SD card nor GitHub is changed here.
+
+## FLX4 interface selection and runtime exception recovery, November 29, 2026
+
+The user's returned SD confirms the preceding `f6a0eda` build installed. Its
+diagnostic logs contain an uncaught `QUnhandledException` followed by a fresh
+app launch, an incorrectly opened FLX4 HID interface using the MIDI preset,
+and repeated PortMidi host read failures. The latest changes address these
+confirmed paths; the first startup fix alone was insufficient on the hardware.
+
+The revised ARM64 Bookworm Release selection executes 317 tests: 300 pass,
+17 optional external-fixture checks skip, zero failures/errors. Three old
+disabled tests remain disabled. New tests exercise correct-interface selection
+and mapped MIDI input, mapping initialization/cleanup, read-failure reopening,
+and four asynchronous-result failure/success cases. The final host suite passes
+the existing 34 Python tests plus two collector tests, 18 controller JavaScript
+suites and the package/preset contracts, including 40 XML files. No audio output
+selection, fixed playback attenuation or music-USB write policy is changed.
+
+An initial GUI stress run exposed `std::bad_alloc` in local history saving;
+the exception handler contained it and allowed diagnosis. The history worker
+had captured a deferred QStringBuilder holding a destroyed temporary path.
+The path is now materialized as an owning QString before queueing. A real
+queued-writer test verifies path and data lifetime after caller destruction.
+
+The rebuilt 800 x 480 app also passes the 358 existing fullscreen/navigation,
+Q/MT, REVERB, WIDE, eject and shutdown-arming GUI checks. Longer playback/idle
+stress evidence and the final archive hashes are kept in the private deployment
+record; physical startup/input and audio checks remain pending after transfer.

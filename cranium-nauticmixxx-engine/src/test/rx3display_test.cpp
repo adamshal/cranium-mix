@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 #include <QCoreApplication>
+#include <QSemaphore>
 #include <QtTest>
 #include <QLabel>
 #include <QPointer>
@@ -2994,6 +2995,38 @@ TEST(Rx3UsbSafety, LocalHistoryNeverWritesToMusicExportAndRejectsUnsafeSessionPa
     ASSERT_TRUE(original.open(QIODevice::ReadOnly));EXPECT_EQ(QByteArray("unchanged"),original.readAll());
     EXPECT_FALSE(rx3::saveLocalHistory(internal.path(),"../export.pdb","bad",tracks).isEmpty());
     EXPECT_EQ(QStringList({"export.pdb"}),QDir(usb.path()).entryList(QDir::Files));
+}
+
+TEST(Rx3UsbSafety, QueuedHistoryOwnsPathAndDataAfterCallerReturns) {
+    QTemporaryDir internal;
+    ASSERT_TRUE(internal.isValid());
+    QThreadPool pool;
+    pool.setMaxThreadCount(1);
+    QSemaphore started, release;
+    auto blocker = QtConcurrent::run(&pool, [&] { started.release(); release.acquire(); });
+    started.acquire();
+    const QString session = "12345678-1234-1234-1234-123456789abc";
+    const auto enqueue = [&] {
+        QString directory = internal.path();
+        QString name = "Original session";
+        QJsonArray tracks{QJsonObject{{"id", 42}, {"title", "Original track"}}};
+        auto future = rx3::saveLocalHistoryAsync(directory, QString(session), name, tracks, &pool);
+        directory.fill('x'); name.fill('x'); tracks = {};
+        return future;
+    };
+    auto future = enqueue();
+    release.release();
+    blocker.waitForFinished();
+    QFutureWatcher<QString> watcher;
+    QSignalSpy finished(&watcher, &QFutureWatcher<QString>::finished);
+    watcher.setFuture(future);
+    if (finished.isEmpty()) { ASSERT_TRUE(finished.wait(3000)); }
+    EXPECT_TRUE(cranium::finishedFutureError(future, "Queued history fixture").isEmpty());
+    QFile saved(internal.filePath("cranium-history/" + session + ".json"));
+    ASSERT_TRUE(saved.open(QIODevice::ReadOnly));
+    const auto object = QJsonDocument::fromJson(saved.readAll()).object();
+    EXPECT_EQ("Original session", object["name"].toString());
+    EXPECT_EQ(42, object["tracks"].toArray()[0].toObject()["id"].toInt());
 }
 TEST(Rx3UsbSafety, EjectRejectsBusyInvalidAndSystemVolumesWithoutForce) {
     EXPECT_TRUE(rx3::ejectRefusal("/media/pi/MUSIC","/dev/sda1",false).isEmpty());

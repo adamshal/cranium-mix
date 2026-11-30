@@ -35,6 +35,7 @@
 #include "widget/rx3mysettings.h"
 #include "widget/rx3mysettingswriter.h"
 #include <QFutureWatcher>
+#include "util/craniumfuture.h"
 #include <QtConcurrentRun>
 
 class Rx3CurveButton : public QPushButton {
@@ -451,7 +452,8 @@ class WRx3Shortcut : public QFrame {
         m_savingSettings=true;
         auto* watcher=new QFutureWatcher<QString>(this);
         connect(watcher,&QFutureWatcher<QString>::finished,this,[this,watcher] {
-            m_savingSettings=false;status(watcher->result());watcher->deleteLater();refresh();
+            m_savingSettings=false;watcher->deleteLater();
+            status(cranium::finishedFutureError(watcher->future(),QStringLiteral("Save settings")));refresh();
         });
         watcher->setFuture(QtConcurrent::run([root,values] {return rx3::saveUsbMySettings(root,values);}));
         refresh();return status("Saving MY SETTINGS to USB…");

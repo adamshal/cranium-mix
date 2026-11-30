@@ -59,7 +59,8 @@ def collect(output, root=Path('/'), run=subprocess.run):
                 if not name.startswith(('/proc/', '/sys/')):
                     stream.seek(0, 2)
                     stream.seek(max(0, stream.tell() - MAX_FILE_BYTES))
-                data = stream.read(MAX_FILE_BYTES)
+                limit = min(MAX_FILE_BYTES, 4096) if name.startswith(('/proc/', '/sys/')) else MAX_FILE_BYTES
+                data = stream.read(limit)
             filename = name.strip('/').replace('/', '__')
             (output / filename).write_bytes(data)
             report['files'][name] = {'file': filename, 'bytes': len(data)}

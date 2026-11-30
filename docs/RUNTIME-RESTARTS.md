@@ -32,5 +32,48 @@ symlinks and retains only bounded file tails. It does not replay the filesystem
 journal, repair the card or collect music. Host tests verify source preservation,
 tail bounds, no overwrite of prior evidence, and unavailable/timeout handling.
 
-**Status: cause and corrective app change pending runtime evidence.** Retrieving
-logs is an investigation step, not a claim that the crashes are fixed.
+## Evidence returned and corrective change
+
+The diagnostic boot completed with exit 0, restored normal boot arguments and
+returned the logs on the SD. The application log contains `terminate called
+after throwing an instance of 'QUnhandledException'`, followed by a fresh
+application launch. This confirms at least one application failure/relaunch;
+the exact throwing worker and original exception text were not retained.
+
+Several custom waveform, local-history, settings and export-write completion
+callbacks read QtConcurrent results without catching worker exceptions. Those
+results now pass through `util/craniumfuture.h`, which handles thrown/cancelled
+or missing results and logs the task name and nested exception reason. Failed
+previews become empty cached previews until the view resets, preventing paint
+events from resubmitting a failing job continuously. History and explicit save
+operations retain their error reporting and release their busy state.
+
+The launcher now flushes startup records before spawning the app and records
+each child's PID, exit code/signal and time before recovery. This makes a later
+incident distinguishable from an ordinary startup. The collector uses small
+reads for procfs/sysfs; requesting a multi-megabyte buffer for short sysctl
+values had produced misleading allocation errors in the diagnostic boot.
+
+The first longer GUI test reproduced a `std::bad_alloc` in automatic local
+history saving; the new exception handler kept the app running. This exposed
+the path lifetime bug: `auto` stored a deferred `QStringBuilder` expression
+referencing the temporary result of `QStandardPaths::writableLocation()`. A
+worker captured that expression after its operand had been destroyed. The
+Release build enables `QT_USE_QSTRINGBUILDER`. This was an invalid reference,
+not evidence that the Pi needs more RAM.
+
+History saving now constructs an owning `QString` with `QDir::filePath()`
+before queueing the worker, and captures its data by value through
+`saveLocalHistoryAsync()`. A new queued-worker test holds the pool busy until
+the caller returns and mutates its originals, then verifies the correct path,
+session and track are written. The final GUI soak also checks that actual
+automatic history JSON is saved, rather than only that exceptions are contained.
+
+Four native tests use real Qt futures, including a failure delivered through a
+finished callback, unknown worker exceptions, empty successful results and
+cancelled/unfinished results. All pass in ARM64 Bookworm. These fixes contain
+the observed exception class; they do not identify every possible native crash,
+prove long-running physical stability or rule out other faults.
+
+**Status: confirmed failure paths corrected in the new local build; revised
+physical Pi/FLX4 validation pending.** GitHub remains unchanged.

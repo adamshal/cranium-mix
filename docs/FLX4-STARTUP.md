@@ -45,3 +45,28 @@ The new offline package also retains the volume-preserving output protection,
 USB protection and previous performance controls. Preparing it does not update
 the running Pi; it needs the next authorized SD-card transfer. No GitHub push is
 part of this update.
+
+## Follow-up after the physical boot test
+
+The first retry update (`f6a0eda`) installed successfully but did not resolve the
+user's cold-boot input failure. Reconnecting the controller still restored
+inputs. Returned Pi logs exposed a second interface: startup opened both
+`DDJ-FLX4 MIDI 1` and the vendor HID endpoint, assigning the MIDI RX3 preset to
+the HID controller. That second engine had no usable scripts. Hot-plug discovery
+refreshes only MIDI, explaining why a reconnect follows a different setup path.
+
+The revised setup restricts this FLX4 preset and retries to MIDI. Its unrelated
+HID interface stays unopened and is omitted from the appliance controller list.
+Other automatic mappings must match their controller's mapping extension.
+
+The returned log also contained repeated PortMidi host read failures. Previously
+these returned from `poll()` while leaving the device marked open, so the retry
+logic never recovered it. A fatal read failure now closes its streams and
+scripts for automatic recovery; a transient buffer overflow keeps the device
+open. Mapping initialization sees an open transport for initial LED outputs;
+failed script initialization closes both streams and remains eligible for retry.
+
+New native tests cover the secondary interface, real mapped input dispatch,
+mapping failure cleanup and host-read failure followed by reopening. These are
+transport simulations; the revised physical cold-boot behavior still needs a
+Pi/FLX4 test after deployment.
