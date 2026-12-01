@@ -1,5 +1,19 @@
 # Validation and current limits
 
+Latest local FLX4 boot-readiness correction: see
+[FLX4-BOOT-READINESS.md](FLX4-BOOT-READINESS.md). Returned SD reports confirm that
+the installed `419e082` build skipped recovery with music storage attached.
+The startup helpers now safely detach storage through UDisks before a bounded
+pre-login USB reset. Host checks pass with 95 helper tests, two collector tests,
+18 controller suites and the existing package/preset/XML checks. All 95 helper
+tests also pass under ARM64 Bookworm's Python 3.11. Bookworm systemd verifies the
+new dependency graph against the real UDisks and packaged Debian LightDM units;
+a negative control detects the cycle caused by retaining old sysinit ordering.
+No C++/skin/controller/audio code changes: the exact `419e082` app archive is
+reused, including its previous 363 native passes and 390 GUI assertions. Those
+native/GUI checks are existing evidence, not a new hardware reliability test.
+Repeated physical cold starts with FLX4 and music USB attached remain required.
+
 Latest local performance shutdown shortcut: see
 [PERFORMANCE-SHUTDOWN.md](PERFORMANCE-SHUTDOWN.md). ARM64 Bookworm selection:
 380 executed, 363 passed, 17 optional fixture skips, zero failures/errors and
