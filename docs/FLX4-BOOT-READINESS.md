@@ -6,6 +6,11 @@ The music drive is present, but the FLX4 is absent from USB enumeration. The
 recovery guard introduced for drive safety therefore exposed the earlier cold
 startup problem. Another MIDI-only rescan cannot discover absent USB hardware.
 
+After deploying startup helper revision `03f081b`, the user reported on December
+1 that the fix worked on the physical setup. This is a reported successful
+hardware check; the number of repeated cold starts and the full audio/USB
+round-trip acceptance sequence were not reported.
+
 ## Corrected boot sequence
 
 The Pi 4 shares power across its USB ports. Recovery now runs after UDisks is

@@ -12,7 +12,9 @@ a negative control detects the cycle caused by retaining old sysinit ordering.
 No C++/skin/controller/audio code changes: the exact `419e082` app archive is
 reused, including its previous 363 native passes and 390 GUI assertions. Those
 native/GUI checks are existing evidence, not a new hardware reliability test.
-Repeated physical cold starts with FLX4 and music USB attached remain required.
+After deployment of startup helpers `03f081b`, the user reported on December 1
+that the startup fix worked on the physical setup. Repeated cold-start count,
+long-session behavior and full USB/Mac round-trip acceptance remain unconfirmed.
 
 Latest local performance shutdown shortcut: see
 [PERFORMANCE-SHUTDOWN.md](PERFORMANCE-SHUTDOWN.md). ARM64 Bookworm selection:
